@@ -72,7 +72,15 @@ Nút bong bóng ở góc phải dưới mở khung hỏi đáp. Khi bật **Tr�
 
 ## Kiểm thử
 
-Chạy `node tests/new-document-email.test.js`, `node tests/email-ui.test.js` `node tests/khtc.test.js` và `node tests/tro-ly-ai.test.js`. Các bài kiểm thử dùng Sheet/MailApp giả lập, không gửi email thật hoặc sửa Google Sheet thật. Mã Apps Script được nhúng trong dashboard phải trùng với `gas-backend/Code.gs`.
+Chạy toàn bộ: `node --test tests/*.test.js`. Các bài kiểm thử dùng Sheet/MailApp giả lập, không gửi email thật hoặc sửa Google Sheet thật. Mã Apps Script được nhúng trong dashboard (thẻ `apps-script-v2-code`); sau mỗi lần sửa `gas-backend/Code.gs` chạy `node tools/dong-bo-code-gs.js`.
+
+`tests/giao-dien-e2e.test.js` mở dashboard thật trên Chromium (Playwright) qua máy chủ tĩnh cục bộ, giả lập Web App Apps Script bằng chặn yêu cầu mạng: kiểm tra nạp thư viện/phông, bảng đánh giá theo kỳ, cảnh báo Apps Script cũ, thẻ Sức khỏe hệ thống, bố cục 375px và mở lại khi mất mạng. Máy chưa có Playwright thì các bài này tự bỏ qua.
+
+## Tệp tĩnh và chạy khi mất mạng
+
+- `vendor/` (Chart.js 4.5.1, SheetJS 0.18.5) và `fonts/` (Be Vietnam Pro, OFL 1.1) tách khỏi `index.html` để trình duyệt lưu đệm; tên tệp có số phiên bản, `vercel.json` đặt lưu đệm dài hạn. Khi nâng thư viện: đổi tên tệp, sửa thẻ `<script src>` và danh sách trong `sw.js`.
+- `sw.js`: trang và tệp cùng nguồn lấy mạng trước, mất mạng dùng bản đã lưu; `fonts/`, `vendor/` lấy bản đã lưu trước. Không lưu đệm Google Sheet/Apps Script; dữ liệu khi mất mạng là bản dashboard đã lưu trên trình duyệt. Đổi `PHIEN_BAN` trong `sw.js` khi đổi danh sách tệp.
+- Mở `index.html` trực tiếp từ ổ đĩa (file://) vẫn chạy nếu giữ nguyên thư mục `vendor/` và `fonts/` cạnh tệp; service worker chỉ bật khi chạy qua http/https.
 
 ## Chuyên đề KH 281 / Công văn 6429
 
