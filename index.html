@@ -1583,6 +1583,12 @@ body{background:var(--bg)}
 .khtc-config label{display:block;font-weight:600;font-size:13px;margin:10px 0 4px}
 .khtc-config select{font:inherit;padding:6px 8px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--card);color:var(--text)}
 .khtc-config summary{cursor:pointer;font-weight:600}
+.khtc-kpi-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.khtc-kpi-head select{font:inherit;font-size:13px;padding:6px 8px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--card);color:var(--text)}
+.khtc-kpi .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.khtc-kpi tbody tr{cursor:default}
+.khtc-kpi tfoot td{font-weight:600;border-top:2px solid var(--border)}
+.khtc-kpi-note{font-size:12px;color:var(--text-soft);margin:8px 0 0}
 .khtc-config .hint{font-size:12px;color:var(--text-soft);margin:4px 0 0}
 @media(max-width:767px){.khtc-members{grid-template-columns:repeat(2,minmax(0,1fr))}.khtc-table .col-opt{display:none}.scope-seg .seg-btn{padding:0 8px}}
 .ab-panel .kpi-row{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -2120,6 +2126,20 @@ body{background:var(--bg)}
           <thead><tr><th scope="col">Số ký hiệu</th><th scope="col">Nội dung nhiệm vụ</th><th scope="col" class="col-opt">Vai trò phòng</th><th scope="col">Người tham mưu</th><th scope="col">Hạn</th><th scope="col">Trạng thái</th></tr></thead>
           <tbody id="khtc-tbody"></tbody>
         </table></div>
+      </div>
+      <div class="card khtc-kpi">
+        <div class="card-head khtc-kpi-head"><h3 id="khtc-kpi-title">Đánh giá theo kỳ</h3>
+          <label class="sr-only" for="khtc-kpi-period">Kỳ đánh giá</label>
+          <select id="khtc-kpi-period">
+            <option value="month">Tháng này</option><option value="month_prev">Tháng trước</option>
+            <option value="quarter">Quý này</option><option value="quarter_prev">Quý trước</option>
+            <option value="year">Năm nay</option><option value="year_prev">Năm trước</option>
+          </select></div>
+        <div class="table-scroll"><table class="khtc-table khtc-kpi" aria-labelledby="khtc-kpi-title">
+          <thead><tr><th scope="col">Thành viên</th><th scope="col" class="num">Được giao</th><th scope="col" class="num">Hoàn thành</th><th scope="col" class="num">Đúng hạn</th><th scope="col" class="num">Trễ hạn</th><th scope="col" class="num">Tỷ lệ đúng hạn</th><th scope="col" class="num">Trễ bình quân</th><th scope="col" class="num">Quá hạn chưa xong</th></tr></thead>
+          <tbody id="khtc-kpi-tbody"></tbody><tfoot id="khtc-kpi-tfoot"></tfoot>
+        </table></div>
+        <p class="khtc-kpi-note">Được giao: theo ngày ban hành. Hoàn thành, đúng/trễ hạn: theo ngày hoàn thành trong kỳ. Tỷ lệ đúng hạn chỉ tính việc có hạn. Quá hạn chưa xong: tính đến cuối kỳ (hoặc hôm nay nếu kỳ chưa kết thúc). Việc đã hoàn thành nhưng thiếu ngày hoàn thành không được tính.</p>
       </div>
       <details class="card khtc-config" id="khtc-config">
         <summary>Thành viên phòng trên dashboard</summary>
@@ -3637,7 +3657,65 @@ const KHTC = (function(){
     c.daGop = [...nho];
     return {config: c, added};
   }
-  return {VAI_TRO, VAI_TRO_CU, UNASSIGNED, OTHER, DEFAULT_CONFIG, norm, vaiTroPhong, resolveMember, isMine, bucket, memberStats, parseMembers, formatMembers, sanitizeConfig, mergeContacts};
+  // Ngày dạng ISO (yyyy-mm-dd) hoặc dd/mm/yyyy → số ngày; sai/thiếu → null
+  function anyDayNum(s){
+    s = String(s == null ? '' : s).trim();
+    const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if(m) s = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    const d = dayNum(s);
+    if(d == null) return null;
+    const back = new Date(d * 86400000).toISOString().slice(0, 10);
+    return back === s ? d : null;
+  }
+  // Kỳ đánh giá: tháng/quý/năm hiện tại hoặc kỳ liền trước. Trả {key, label, from, to} (ISO, bao gồm cả hai đầu).
+  function periodRange(key, todayISO){
+    const [y, mo] = String(todayISO).split('-').map(Number);
+    const iso = (yy, mm, dd)=>new Date(Date.UTC(yy, mm, dd)).toISOString().slice(0, 10);
+    const q = Math.floor((mo - 1) / 3);
+    switch(key){
+      case 'month_prev': return {key, label:`Tháng ${new Date(Date.UTC(y, mo - 2, 1)).getUTCMonth() + 1}/${new Date(Date.UTC(y, mo - 2, 1)).getUTCFullYear()}`, from: iso(y, mo - 2, 1), to: iso(y, mo - 1, 0)};
+      case 'quarter': return {key, label:`Quý ${['I','II','III','IV'][q]}/${y}`, from: iso(y, q * 3, 1), to: iso(y, q * 3 + 3, 0)};
+      case 'quarter_prev': { const pq = (q + 3) % 4, py = q === 0 ? y - 1 : y; return {key, label:`Quý ${['I','II','III','IV'][pq]}/${py}`, from: iso(py, pq * 3, 1), to: iso(py, pq * 3 + 3, 0)}; }
+      case 'year': return {key, label:`Năm ${y}`, from: iso(y, 0, 1), to: iso(y, 12, 0)};
+      case 'year_prev': return {key, label:`Năm ${y - 1}`, from: iso(y - 1, 0, 1), to: iso(y - 1, 12, 0)};
+      default: return {key:'month', label:`Tháng ${mo}/${y}`, from: iso(y, mo - 1, 1), to: iso(y, mo, 0)};
+    }
+  }
+  // Đánh giá theo kỳ cho từng thành viên:
+  //  giao = ngày ban hành trong kỳ; hoanThanh = ngày hoàn thành trong kỳ (đúng hạn / quá hạn / không hạn);
+  //  treTB = số ngày trễ bình quân của các việc hoàn thành quá hạn trong kỳ;
+  //  quaHan = việc có hạn trước mốc (cuối kỳ hoặc hôm nay nếu kỳ chưa kết thúc) mà đến mốc đó chưa có ngày hoàn thành.
+  //  Việc đã hoàn thành nhưng thiếu ngày hoàn thành không tính vào hoàn thành trong kỳ và không tính quá hạn.
+  function periodStats(tasks, members, fromISO, toISO, todayISO){
+    const from = dayNum(fromISO), to = dayNum(toISO), today = dayNum(todayISO);
+    const ref = today != null && today < to ? today : to;
+    const blank = ten=>({ten, giao:0, hoanThanh:0, dungHan:0, treHan:0, khongHan:0, tongTre:0, quaHan:0, rate:null, treTB:null});
+    const rows = new Map((members || []).map(m=>[m.ten, blank(m.ten)]));
+    rows.set(UNASSIGNED, blank(UNASSIGNED));
+    (tasks || []).forEach(t=>{
+      const k = resolveMember(t.nguoi_phu_trach, members);
+      if(!rows.has(k)) rows.set(k, blank(k));
+      const r = rows.get(k);
+      const bh = anyDayNum(t.ngay_ban_hanh), ht = anyDayNum(t.ngay_hoan_thanh_iso), han = anyDayNum(t.han_iso);
+      if(bh != null && bh >= from && bh <= to) r.giao++;
+      if(ht != null && ht >= from && ht <= to){
+        r.hoanThanh++;
+        if(han == null) r.khongHan++;
+        else if(ht <= han) r.dungHan++;
+        else { r.treHan++; r.tongTre += ht - han; }
+      }
+      const daXongKhongNgay = DONE.includes(t.status) && ht == null;
+      if(han != null && han < ref && !daXongKhongNgay && (ht == null || ht > ref)) r.quaHan++;
+    });
+    const out = [...rows.values()].filter(r=>r.ten !== OTHER || r.giao + r.hoanThanh + r.quaHan > 0);
+    out.forEach(r=>{
+      const n = r.dungHan + r.treHan;
+      r.rate = n ? Math.round(r.dungHan / n * 1000) / 10 : null;
+      r.treTB = r.treHan ? Math.round(r.tongTre / r.treHan * 10) / 10 : null;
+    });
+    return out;
+  }
+  return {VAI_TRO, VAI_TRO_CU, UNASSIGNED, OTHER, DEFAULT_CONFIG, norm, vaiTroPhong, resolveMember, isMine, bucket, memberStats, parseMembers, formatMembers, sanitizeConfig, mergeContacts, periodRange, periodStats};
 })();
 </script>
 <script>
@@ -5074,12 +5152,30 @@ function khtcNhanDanhBa(names){
     const prev = SUMMARY; rebuildTasks(); SUMMARY = summarize(TASKS, DATA_DATE); renderAll(prev);
   }
 }
+function renderKhtcKpi(){
+  const tb = document.getElementById('khtc-kpi-tbody'), tf = document.getElementById('khtc-kpi-tfoot'); if(!tb) return;
+  const sel = document.getElementById('khtc-kpi-period');
+  const p = KHTC.periodRange(sel ? sel.value : 'month', todayISO());
+  const title = document.getElementById('khtc-kpi-title');
+  if(title) title.textContent = `Đánh giá theo kỳ — ${p.label} (${fmtVN(p.from)}–${fmtVN(p.to)})`;
+  const rows = KHTC.periodStats(khtcTasks(), KHTC_CFG.members, p.from, p.to, todayISO())
+    .filter(r=>r.ten !== KHTC.UNASSIGNED || r.giao + r.hoanThanh + r.quaHan > 0);
+  const pct = v=>v == null ? '—' : String(v).replace('.', ',') + '%';
+  const tre = v=>v == null ? '—' : String(v).replace('.', ',') + ' ngày';
+  const line = r=>`<tr${KHTC_UI.member === r.ten ? ' aria-current="true"' : ''}><td>${escH(r.ten)}</td><td class="num">${r.giao}</td><td class="num">${r.hoanThanh}</td><td class="num">${r.dungHan}</td><td class="num">${r.treHan}</td><td class="num">${pct(r.rate)}</td><td class="num">${tre(r.treTB)}</td><td class="num">${r.quaHan}</td></tr>`;
+  tb.innerHTML = rows.map(line).join('');
+  const s = rows.reduce((a, r)=>{ ['giao','hoanThanh','dungHan','treHan','tongTre','quaHan'].forEach(k=>a[k] += r[k]); return a; }, {ten:'Cả phòng', giao:0, hoanThanh:0, dungHan:0, treHan:0, tongTre:0, quaHan:0});
+  s.rate = s.dungHan + s.treHan ? Math.round(s.dungHan / (s.dungHan + s.treHan) * 1000) / 10 : null;
+  s.treTB = s.treHan ? Math.round(s.tongTre / s.treHan * 10) / 10 : null;
+  if(tf) tf.innerHTML = line(s);
+}
 function renderKhtc(){
   if(!document.getElementById('khtc-card')) return;
   const rows = KHTC.memberStats(khtcTasks(), KHTC_CFG.members, todayISO());
   if(KHTC_UI.member && !rows.some(r=>r.ten === KHTC_UI.member)) KHTC_UI.member = '';
   renderKhtcMembers(rows);
   renderKhtcTable();
+  renderKhtcKpi();
   renderKhtcConfig();
   const panel = document.getElementById('ab-khtc');
   if(!panel || !panel.hidden) renderKhtcChart(rows);
@@ -5113,6 +5209,11 @@ function setupKhtc(){
     document.querySelectorAll('#khtc-role-seg [data-role]').forEach(x=>x.setAttribute('aria-pressed', String(x === b)));
     renderKhtc();
   });
+  const kpiSel = document.getElementById('khtc-kpi-period');
+  if(kpiSel){
+    try{ const v = localStorage.getItem('task_dashboard_khtc_kpi_period'); if(v && kpiSel.querySelector(`option[value="${v}"]`)) kpiSel.value = v; }catch(e){}
+    kpiSel.addEventListener('change', ()=>{ try{ localStorage.setItem('task_dashboard_khtc_kpi_period', kpiSel.value); }catch(e){} renderKhtcKpi(); });
+  }
   const tb = document.getElementById('khtc-tbody');
   tb?.addEventListener('click', e=>{ const tr = e.target.closest('tr[data-ma]'); if(tr) openModal(tr.dataset.ma); });
   tb?.addEventListener('keydown', e=>{ const tr = e.target.closest('tr[data-ma]'); if(tr && (e.key === 'Enter' || e.key === ' ')){ e.preventDefault(); openModal(tr.dataset.ma); } });

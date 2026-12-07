@@ -204,4 +204,41 @@ test('chủ trì = tham mưu: dữ liệu cũ «Phòng tham mưu» hiển thị 
   assert.equal(b.sheet.data[2][15], 'Cá nhân tham mưu');
 });
 
+test('kỳ đánh giá tháng/quý/năm và kỳ liền trước', () => {
+  assert.deepEqual(JSON.parse(JSON.stringify(core.periodRange('month', '2026-03-15'))), {key:'month', label:'Tháng 3/2026', from:'2026-03-01', to:'2026-03-31'});
+  assert.equal(core.periodRange('month_prev', '2026-01-10').from, '2025-12-01');
+  assert.equal(core.periodRange('month_prev', '2026-01-10').label, 'Tháng 12/2025');
+  assert.deepEqual([core.periodRange('quarter', '2026-11-07').from, core.periodRange('quarter', '2026-11-07').to], ['2026-10-01', '2026-12-31']);
+  assert.equal(core.periodRange('quarter_prev', '2026-02-01').label, 'Quý IV/2025');
+  assert.equal(core.periodRange('year_prev', '2026-02-01').to, '2025-12-31');
+});
+
+test('đánh giá theo kỳ: giao, hoàn thành đúng/trễ, ngày trễ bình quân, quá hạn tại mốc', () => {
+  const T = (o) => Object.assign({nguoi_phu_trach: 'Kiên', status: 'dang_thuc_hien'}, o);
+  const tasks = [
+    T({ngay_ban_hanh: '05/10/2026', han_iso: '2026-10-20', ngay_hoan_thanh_iso: '2026-10-18', status: 'hoan_thanh_truoc_han'}),
+    T({ngay_ban_hanh: '01/09/2026', han_iso: '2026-10-10', ngay_hoan_thanh_iso: '2026-10-14', status: 'hoan_thanh_qua_han'}),
+    T({ngay_ban_hanh: '02/10/2026', han_iso: '2026-10-01', ngay_hoan_thanh_iso: '2026-10-07', status: 'hoan_thanh_qua_han'}),
+    T({ngay_ban_hanh: '10/10/2026', han_iso: '2026-10-25'}),                       // quá hạn, chưa xong
+    T({ngay_ban_hanh: '10/10/2026', han_iso: '2026-10-25', status: 'hoan_thanh_chua_ro_ngay'}), // xong, thiếu ngày → không quá hạn
+    T({ngay_ban_hanh: '10/10/2026', han_iso: '2026-11-05'}),                       // hạn sau cuối kỳ
+    T({ngay_ban_hanh: '12/10/2026', ngay_hoan_thanh_iso: '2026-10-20', status: 'hoan_thanh_khong_han'}),
+    T({ngay_ban_hanh: '20/10/2026', nguoi_phu_trach: ''})
+  ];
+  const rows = core.periodStats(tasks, members, '2026-10-01', '2026-10-31', '2026-12-07');
+  const k = rows.find(r => r.ten === 'Kiên');
+  assert.equal(k.giao, 6);
+  assert.equal(k.hoanThanh, 4);
+  assert.equal(k.dungHan, 1);
+  assert.equal(k.treHan, 2);
+  assert.equal(k.khongHan, 1);
+  assert.equal(k.treTB, 5);           // (4 + 6) / 2
+  assert.equal(k.rate, 33.3);
+  assert.equal(k.quaHan, 1);
+  assert.equal(rows.find(r => r.ten === core.UNASSIGNED).giao, 1);
+  // Kỳ chưa kết thúc: mốc quá hạn là hôm nay
+  const cur = core.periodStats([T({han_iso: '2026-10-25'})], members, '2026-10-01', '2026-10-31', '2026-10-20');
+  assert.equal(cur.find(r => r.ten === 'Kiên').quaHan, 0);
+});
+
 console.log(`${count} tests passed`);
