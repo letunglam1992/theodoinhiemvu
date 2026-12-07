@@ -22,6 +22,11 @@ Dashboard đọc số phiên bản từ bản mã nhúng (`var SCRIPT_VERSION`) 
 - **Tổng hợp tuần**: điền «Email lãnh đạo nhận bản tổng hợp» trong tab «Cấu hình nhắc hạn», chạy `caiDatBaoCaoTuan` một lần. Sáng thứ Hai, cùng giờ nhắc hạn, gửi một email gồm: số việc đang thực hiện, quá hạn, đến hạn 7 ngày tới, chưa phân công (cột M trống hoặc «Chưa phân công»), đã hoàn thành trong 7 ngày qua (kèm số ngày trễ). Mỗi mục tối đa 40 dòng. Thiếu email hoặc hết hạn mức: không gửi, ghi lỗi vào nhật ký và thẻ Sức khỏe. Gửi ngay: `guiBaoCaoTuan`; dừng: `huyBaoCaoTuan`.
 - **Phòng KHTC → Đánh giá theo kỳ** (chỉ trên dashboard): chọn tháng/quý/năm này hoặc kỳ trước. Mỗi thành viên có: được giao (theo ngày ban hành), hoàn thành trong kỳ, đúng hạn, trễ hạn, tỷ lệ đúng hạn, số ngày trễ bình quân, quá hạn chưa xong tính đến cuối kỳ (hoặc hôm nay). Việc đã hoàn thành nhưng thiếu ngày hoàn thành không được tính.
 
+## Hoàn thành nhanh và gợi ý «Có thể đã xong» (Phòng KHTC)
+
+- Bảng danh sách ở trang Phòng KHTC có ô chọn cho việc chưa hoàn thành; «Hoàn thành các việc đã chọn» mở hộp thoại hàng loạt. Hộp thoại hàng loạt (cả ở trang Danh sách nhiệm vụ) có **một dòng cho mỗi nhiệm vụ** với Số văn bản và Ngày hoàn thành riêng; ô «chung» chỉ điền cho dòng chưa sửa tay. Dòng có Số văn bản tự ghi minh chứng «Văn bản số … ngày …»; dòng không có Số văn bản dùng «Ghi chú minh chứng» chung (bắt buộc). K/L được gửi lên Sheet qua hàng đợi đồng bộ như khi sửa từng việc.
+- Nút **Có thể đã xong** lọc các việc chưa hoàn thành mà cột Ghi chú (O) hoặc Lý do chậm (N) có cụm: đã ban hành, đã báo cáo, đã gửi, đã tham mưu, đã trình, đã hoàn thành, đã xong, đã ký, đã có văn bản, đã phát hành, đã trả lời, đã có ý kiến, đã tổng hợp, đã nộp (không phân biệt dấu, hoa thường; bỏ qua khi đứng sau «chưa», «không», «chẳng»). Nếu ghi chú có số văn bản khác số ký hiệu văn bản giao việc (kèm «ngày dd/mm/yyyy» nếu có, không lấy ngày sau hôm nay), số và ngày đó được điền sẵn vào hộp thoại. Chỉ là gợi ý: người dùng phải chọn và xác nhận; không tự đánh dấu hoàn thành. Cột «Văn bản gốc» (Q) chưa được dashboard đọc nên không dùng để dò.
+
 ## Email báo văn bản mới có thời hạn (Apps Script v5)
 
 Gmail báo nhiệm vụ mới được đưa vào Google Sheet; Google Calendar theo dõi các mốc hạn. Chức năng báo mới chạy trên Apps Script, không cần mở dashboard và không phụ thuộc Vercel chạy tác vụ nền.

@@ -1591,6 +1591,17 @@ body{background:var(--bg)}
 .khtc-selbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px;padding:8px 10px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface-2);font-size:13px}
 .khtc-selbar[hidden]{display:none}
 .khtc-selbar .grow{flex:1 1 auto}
+.cd-rows{display:flex;flex-direction:column;gap:8px;max-height:min(46vh,420px);overflow:auto;margin:0 0 12px;padding:2px}
+.cd-row{border:1px solid var(--border);border-radius:var(--r-md);padding:8px 10px;background:var(--card)}
+.cd-row-ref{font-size:12.5px;margin-bottom:6px;color:var(--text)}
+.cd-row-ref b{white-space:nowrap}
+.cd-row-ref .cd-goiy{display:block;color:var(--text-soft);font-size:12px;margin-top:2px}
+.cd-row-in{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:8px}
+.cd-row-in input{width:100%;min-width:0}
+@media(max-width:480px){.cd-row-in{grid-template-columns:minmax(0,1fr)}}
+.khtc-goiy-btn[aria-pressed="true"]{background:var(--accent-soft,#e3f1ea);border-color:var(--accent,#1d6b50);color:var(--accent,#1d6b50)}
+.khtc-goiy-line{display:block;margin-top:3px;font-size:12px;color:var(--accent,#1d6b50)}
+.khtc-goiy-line q{color:var(--text-soft);quotes:"«" "»"}
 .khtc-kpi-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
 .khtc-kpi-head select{font:inherit;font-size:13px;padding:6px 8px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--card);color:var(--text)}
 .khtc-kpi .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -2123,6 +2134,7 @@ body{background:var(--bg)}
         <button type="button" class="seg-btn" data-role="Phòng phối hợp" aria-pressed="false">Phối hợp</button>
         <button type="button" class="seg-btn" data-role="Cá nhân tham mưu" aria-pressed="false">Cá nhân</button>
       </div>
+      <button type="button" class="btn-custom-filter khtc-goiy-btn" id="khtc-goiy" aria-pressed="false" title="Việc chưa hoàn thành nhưng Ghi chú / Lý do chậm có dấu hiệu đã có kết quả (đã báo cáo, đã ban hành, đã trình…)"><svg class="ic"><use href="#i-check-circle"/></svg>Có thể đã xong <b id="khtc-goiy-n">0</b></button>
       <button type="button" class="btn-custom-filter" id="khtc-export"><svg class="ic"><use href="#i-download"/></svg>Xuất Excel</button>
     </div>
     <div class="khtc-members" id="khtc-members" role="group" aria-label="Chọn thành viên để lọc danh sách"></div>
@@ -3705,7 +3717,47 @@ const KHTC = (function(){
     });
     return out;
   }
-  return {VAI_TRO, VAI_TRO_CU, UNASSIGNED, OTHER, DEFAULT_CONFIG, norm, vaiTroPhong, resolveMember, isMine, bucket, memberStats, parseMembers, formatMembers, sanitizeConfig, mergeContacts, periodRange, periodStats};
+  // ---- Gợi ý «có thể đã xong»: dò Ghi chú (O) và Lý do chậm (N) của việc chưa hoàn thành ----
+  // Chỉ gợi ý để người dùng xác nhận; không tự đánh dấu hoàn thành.
+  const CUM_DA_XONG = ['da ban hanh', 'da bao cao', 'da gui', 'da tham muu', 'da trinh', 'da hoan thanh', 'da xong',
+    'da ky', 'da co van ban', 'da phat hanh', 'da tra loi', 'da co y kien', 'da tong hop', 'da nop'];
+  function boDau(s){
+    return String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+  }
+  function goiYDaXong(t, todayISO){
+    if(!t || DONE.includes(t.status)) return null;
+    const goc = [t.ghi_chu, t.delay_reason].filter(Boolean).join(' · ');
+    if(!goc.trim()) return null;
+    const kd = boDau(goc).replace(/\s+/g, ' ');
+    let cum = null;
+    for(const c of CUM_DA_XONG){
+      const re = new RegExp(`(^|[^a-z])${c}([^a-z]|$)`, 'g');
+      let m;
+      while((m = re.exec(kd))){
+        const truoc = kd.slice(Math.max(0, m.index - 12), m.index + m[1].length);
+        if(!/(chua|khong|chang)\s*$/.test(truoc)){ cum = c; break; }
+      }
+      if(cum) break;
+    }
+    if(!cum) return null;
+    // Số văn bản kết quả (khác số ký hiệu văn bản giao việc) và ngày đi kèm, nếu ghi rõ
+    const soGiao = boDau(t.so_hieu_vb).replace(/\s+/g, '');
+    let so = '', ngay = '';
+    const reSo = /(\d{1,6}\/[A-Za-zĐđ][A-Za-zĐđ0-9&.\-]*)(?:\s*(?:ngày|ngay)\s*(\d{1,2})\/(\d{1,2})\/(\d{4}))?/g;
+    let m;
+    while((m = reSo.exec(goc))){
+      if(boDau(m[1]).replace(/\s+/g, '') === soGiao) continue;
+      so = m[1].replace(/[.\-]+$/, '');
+      if(m[2]){
+        const iso = `${m[4]}-${m[3].padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+        if(anyDayNum(iso) != null && (!todayISO || iso <= todayISO)) ngay = iso;
+      }
+      break;
+    }
+    const doan = goc.length > 120 ? goc.slice(0, 117) + '…' : goc;
+    return {cum, so, ngay, doan};
+  }
+  return {VAI_TRO, VAI_TRO_CU, UNASSIGNED, OTHER, DEFAULT_CONFIG, norm, vaiTroPhong, resolveMember, isMine, bucket, memberStats, parseMembers, formatMembers, sanitizeConfig, mergeContacts, periodRange, periodStats, CUM_DA_XONG, goiYDaXong};
 })();
 </script>
 <script>
@@ -5080,7 +5132,7 @@ function renderAll(prevSummary){
 }
 
 // ===== PHÒNG KHTC THEO THÀNH VIÊN + PHẠM VI "CỦA TÔI / CẢ PHÒNG" =====
-const KHTC_UI = {member: '', role: ''};
+const KHTC_UI = {member: '', role: '', goiY: false};
 const KHTC_SEL = new Set();   // mã nhiệm vụ đang chọn để hoàn thành nhanh
 const KHTC_BUCKET_LABEL = {overdue:'Quá hạn', upcoming:'Sắp đến hạn (≤3 ngày)', progress:'Đang thực hiện', ontime:'Hoàn thành đúng/trước hạn', late:'Hoàn thành quá hạn', done:'Hoàn thành (chưa đủ ngày đánh giá)'};
 const KHTC_BUCKET_TOKEN = {overdue:'overdue', upcoming:'late', progress:'progress', ontime:'ontime', late:'late', done:'unknown'};
@@ -5088,6 +5140,7 @@ function khtcTasks(){ return ALL_TASKS.filter(t=>!KHTC_UI.role || KHTC.vaiTroPho
 function khtcListTasks(){
   const today = todayISO(), order = {overdue:0, upcoming:1, progress:2, late:3, done:4, ontime:5};
   return khtcTasks().filter(t=>!KHTC_UI.member || KHTC.resolveMember(t.nguoi_phu_trach, KHTC_CFG.members) === KHTC_UI.member)
+    .filter(t=>!KHTC_UI.goiY || KHTC.goiYDaXong(t, today))
     .sort((a, b)=>(order[KHTC.bucket(a, today)] - order[KHTC.bucket(b, today)]) || String(a.han_iso || '9999').localeCompare(String(b.han_iso || '9999')));
 }
 function renderKhtcMembers(rows){
@@ -5105,19 +5158,27 @@ function renderKhtcTable(){
   const tb = document.getElementById('khtc-tbody'); if(!tb) return;
   const list = khtcListTasks(), today = todayISO();
   const title = document.getElementById('khtc-list-title');
-  if(title) title.textContent = `Danh sách nhiệm vụ — ${KHTC_UI.member || 'cả phòng'} (${list.length})`;
+  if(title) title.textContent = `${KHTC_UI.goiY ? 'Có thể đã xong — cần xác nhận' : 'Danh sách nhiệm vụ'} — ${KHTC_UI.member || 'cả phòng'} (${list.length})`;
+  const nGoiY = khtcTasks().filter(t=>(!KHTC_UI.member || KHTC.resolveMember(t.nguoi_phu_trach, KHTC_CFG.members) === KHTC_UI.member) && KHTC.goiYDaXong(t, today)).length;
+  const gn = document.getElementById('khtc-goiy-n'); if(gn) gn.textContent = nGoiY;
+  const gb = document.getElementById('khtc-goiy'); if(gb) gb.setAttribute('aria-pressed', String(KHTC_UI.goiY));
   // Bỏ khỏi vùng chọn các việc đã hoàn thành hoặc không còn trong danh sách
   const conLai = new Set(list.filter(t=>!COMPLETION_STATUSES.includes(t.status)).map(t=>t.ma));
   [...KHTC_SEL].forEach(ma=>{ if(!conLai.has(ma)) KHTC_SEL.delete(ma); });
   renderKhtcSelBar(conLai);
-  if(!list.length){ tb.innerHTML = `<tr><td colspan="7" class="khtc-empty">Không có nhiệm vụ phù hợp. Chọn thành viên hoặc vai trò khác.</td></tr>`; return; }
+  if(!list.length){ tb.innerHTML = `<tr><td colspan="7" class="khtc-empty">${KHTC_UI.goiY ? 'Không có việc nào có dấu hiệu đã xong trong Ghi chú / Lý do chậm.' : 'Không có nhiệm vụ phù hợp. Chọn thành viên hoặc vai trò khác.'}</td></tr>`; return; }
   tb.innerHTML = list.map(t=>{
     const b = KHTC.bucket(t, today), xong = COMPLETION_STATUSES.includes(t.status), on = KHTC_SEL.has(t.ma);
     const cb = xong ? '' : `<input type="checkbox" class="khtc-sel" data-ma="${escH(t.ma)}"${on ? ' checked' : ''} aria-label="Chọn ${escH(t.so_hieu_vb || 'nhiệm vụ')} để hoàn thành nhanh">`;
-    return `<tr tabindex="0" data-ma="${escH(t.ma)}"${on ? ' class="is-selected"' : ''}><td class="col-sel">${cb}</td><td>${escH(t.so_hieu_vb || '—')}</td><td>${escH(clipText(t.nhiem_vu || taskTitle(t), 220))}</td>
+    return `<tr tabindex="0" data-ma="${escH(t.ma)}"${on ? ' class="is-selected"' : ''}><td class="col-sel">${cb}</td><td>${escH(t.so_hieu_vb || '—')}</td><td>${escH(clipText(t.nhiem_vu || taskTitle(t), 220))}${khtcGoiYHTML(t, today)}</td>
       <td class="col-opt">${escH(KHTC.vaiTroPhong(t))}</td><td>${escH(t.nguoi_phu_trach || KHTC.UNASSIGNED)}</td>
       <td>${t.han_iso ? fmtVN(t.han_iso) : '—'}</td><td><span class="status-chip st-${t.status}">${escH(b === 'upcoming' ? 'Sắp đến hạn' : (STATUS_SHORT[t.status] || STATUS_LABELS[t.status] || ''))}</span></td></tr>`;
   }).join('');
+}
+function khtcGoiYHTML(t, today){
+  const g = KHTC.goiYDaXong(t, today);
+  if(!g) return '';
+  return `<span class="khtc-goiy-line">Có thể đã xong${g.so ? ` · VB ${escH(g.so)}${g.ngay ? ' ngày ' + fmtVN(g.ngay) : ''}` : ''}: <q>${escH(g.doan)}</q></span>`;
 }
 function renderKhtcSelBar(conLai){
   const bar = document.getElementById('khtc-selbar'), all = document.getElementById('khtc-sel-all');
@@ -5240,11 +5301,18 @@ function setupKhtc(){
     if(e.target.checked) chuaXong.forEach(t=>KHTC_SEL.add(t.ma)); else KHTC_SEL.clear();
     renderKhtcTable();
   });
+  document.getElementById('khtc-goiy')?.addEventListener('click', ()=>{
+    KHTC_UI.goiY = !KHTC_UI.goiY;
+    KHTC_SEL.clear();
+    renderKhtcTable();
+  });
   document.getElementById('khtc-sel-clear')?.addEventListener('click', ()=>{ KHTC_SEL.clear(); renderKhtcTable(); });
   document.getElementById('khtc-sel-complete')?.addEventListener('click', ()=>{
     const ds = ALL_TASKS.filter(t=>KHTC_SEL.has(t.ma));
     if(!ds.length){ KHTC_SEL.clear(); renderKhtcTable(); return; }
-    openCompletionDialog(ds, {source:'Phòng KHTC — hàng loạt'});
+    const today = todayISO(), prefill = {};
+    ds.forEach(t=>{ const g = KHTC.goiYDaXong(t, today); if(g && (g.so || g.ngay)) prefill[t.ma] = {so: g.so, ngay: g.ngay}; });
+    openCompletionDialog(ds, {source:'Phòng KHTC — hàng loạt', prefill});
   });
   document.getElementById('khtc-export')?.addEventListener('click', ()=>{
     const list = khtcListTasks();
@@ -5657,9 +5725,10 @@ function completeTasks(mas, v, source){
   const res = applyTaskChanges({
     mas, label:'Đánh dấu hoàn thành', source,
     mutate(raw){
-      raw.so_cv_hoan_thanh = v.so || null;
-      raw.ngay_hoan_thanh_iso = v.ngay;
-      raw.completion_proof = v.proof;
+      const val = typeof v === 'function' ? v(raw.ma) : v;   // hàm: mỗi nhiệm vụ một Số văn bản / ngày riêng
+      raw.so_cv_hoan_thanh = val.so || null;
+      raw.ngay_hoan_thanh_iso = val.ngay;
+      raw.completion_proof = val.proof;
       // Khi có Ngày hoàn thành, trạng thái được tính từ hạn; nhiệm vụ không hạn đi theo nhóm riêng.
       raw.status_override = null;
     },
@@ -5699,19 +5768,21 @@ function openCompletionDialog(tasks, opts){
   const cfg = getSheetSyncConfig();
   const nSheet = cfg.webAppUrl ? todo.filter(t=>t.sync_row != null).length : 0;
   const one = todo.length === 1 ? todo[0] : null;
-  const ref = one ? taskRefHTML(one)
-    : taskListRefHTML(todo, `Áp dụng cùng Số văn bản, Ngày hoàn thành và minh chứng cho <b>${todo.length}</b> nhiệm vụ`, skipped ? `Bỏ qua ${skipped} nhiệm vụ đã hoàn thành.` : '');
+  const pre = opts.prefill || {};   // {ma: {so, ngay}} — giá trị gợi ý điền sẵn
+  if(!one) return openCompletionDialogMany(todo, skipped, nSheet, pre, opts);
+  const p1 = pre[one.ma] || {};
+  const ref = taskRefHTML(one);
   Dialog.open({
     title:'Xác nhận hoàn thành', icon:'check-circle',
-    confirmLabel: one ? 'Xác nhận hoàn thành' : `Hoàn thành ${todo.length} nhiệm vụ`,
+    confirmLabel: 'Xác nhận hoàn thành',
     body: `${ref}
       <div class="mgrid">
-        <div class="mfield"><div class="mlabel">Số văn bản hoàn thành</div><input type="text" id="cd-so" placeholder="VD: 1234/BC-UBND" autocomplete="off"></div>
-        <div class="mfield"><div class="mlabel">Ngày hoàn thành <span class="req">*</span></div><input type="date" id="cd-ngay" value="${todayISO()}"></div>
+        <div class="mfield"><div class="mlabel">Số văn bản hoàn thành</div><input type="text" id="cd-so" placeholder="VD: 1234/BC-UBND" autocomplete="off" value="${escH(p1.so || '')}"></div>
+        <div class="mfield"><div class="mlabel">Ngày hoàn thành <span class="req">*</span></div><input type="date" id="cd-ngay" value="${escH(p1.ngay || todayISO())}"></div>
       </div>
-      ${one ? '<div class="p2-pred" id="cd-pred"></div>' : ''}
+      <div class="p2-pred" id="cd-pred"></div>
       <div class="mfield"><div class="mlabel">Ghi chú minh chứng hoàn thành <span class="req">*</span></div><input type="text" id="cd-proof" placeholder="Tự điền theo Số văn bản — có thể sửa" autocomplete="off"></div>
-      <div class="drill-hint" style="margin:0">Trạng thái tự tính theo Ngày hoàn thành so với Hạn (trước hạn / đúng hạn / quá hạn).${nSheet ? ` ${nSheet} nhiệm vụ lấy từ Google Sheet sẽ được gửi Số văn bản + Ngày hoàn thành lên Sheet.` : ''}</div>`,
+      <div class="drill-hint" style="margin:0">Trạng thái tự tính theo Ngày hoàn thành so với Hạn (trước hạn / đúng hạn / quá hạn).${nSheet ? ` Nhiệm vụ lấy từ Google Sheet sẽ được gửi Số văn bản + Ngày hoàn thành lên Sheet.` : ''}</div>`,
     onOpen(b){
       const so = b.querySelector('#cd-so'), ngay = b.querySelector('#cd-ngay'), proof = b.querySelector('#cd-proof'), pred = b.querySelector('#cd-pred');
       let touched = false;
@@ -5729,7 +5800,53 @@ function openCompletionDialog(tasks, opts){
       const so = b.querySelector('#cd-so').value.trim(), ngay = b.querySelector('#cd-ngay').value, proof = b.querySelector('#cd-proof').value.trim();
       if(!ngay) return Dialog.error('Vui lòng chọn Ngày hoàn thành.', b.querySelector('#cd-ngay'));
       if(!proof) return Dialog.error('Vui lòng nhập Số văn bản hoặc Ghi chú minh chứng hoàn thành.', b.querySelector('#cd-so'));
-      completeTasks(todo.map(t=>t.ma), {so, ngay, proof}, opts.source);
+      completeTasks([one.ma], {so, ngay, proof}, opts.source);
+    },
+    onCancel: opts.onCancel,
+  });
+}
+// Hoàn thành nhiều việc: mỗi việc một Số văn bản / Ngày hoàn thành riêng; ô «chung» điền nhanh cho các dòng chưa sửa tay.
+function openCompletionDialogMany(todo, skipped, nSheet, pre, opts){
+  const rows = todo.map(t=>{
+    const p = pre[t.ma] || {};
+    const goiY = p.so || p.ngay ? `<span class="cd-goiy">Gợi ý từ ghi chú${p.so ? ': ' + escH(p.so) : ''}${p.ngay ? ' ngày ' + fmtVN(p.ngay) : ''}</span>` : '';
+    return `<div class="cd-row" data-ma="${escH(t.ma)}">
+      <div class="cd-row-ref"><b>${escH(t.so_hieu_vb || '—')}</b> · ${escH(clipText(t.nhiem_vu || taskTitle(t), 110))}${goiY}</div>
+      <div class="cd-row-in">
+        <input type="text" class="cd-r-so" aria-label="Số văn bản hoàn thành — ${escH(t.so_hieu_vb || taskTitle(t))}" placeholder="Số văn bản hoàn thành" autocomplete="off" value="${escH(p.so || '')}"${p.so ? ' data-touched="1"' : ''}>
+        <input type="date" class="cd-r-ngay" aria-label="Ngày hoàn thành — ${escH(t.so_hieu_vb || taskTitle(t))}" value="${escH(p.ngay || todayISO())}"${p.ngay ? ' data-touched="1"' : ''}>
+      </div></div>`;
+  }).join('');
+  Dialog.open({
+    title:`Hoàn thành ${todo.length} nhiệm vụ`, icon:'check-circle',
+    confirmLabel:`Hoàn thành ${todo.length} nhiệm vụ`,
+    body: `<p class="drill-hint" style="margin:0 0 10px">Mỗi nhiệm vụ có Số văn bản và Ngày hoàn thành riêng. Ô «chung» điền nhanh cho các dòng chưa sửa tay.${skipped ? ` Bỏ qua ${skipped} nhiệm vụ đã hoàn thành.` : ''}</p>
+      <div class="mgrid">
+        <div class="mfield"><div class="mlabel">Số văn bản chung</div><input type="text" id="cd-so" placeholder="VD: 1234/BC-UBND" autocomplete="off"></div>
+        <div class="mfield"><div class="mlabel">Ngày hoàn thành chung</div><input type="date" id="cd-ngay" value="${todayISO()}"></div>
+      </div>
+      <div class="cd-rows" id="cd-rows">${rows}</div>
+      <div class="mfield"><div class="mlabel">Ghi chú minh chứng (cho dòng không có Số văn bản)</div><input type="text" id="cd-proof" placeholder="VD: Đã báo cáo bằng điện thoại / tại cuộc họp ngày …" autocomplete="off"></div>
+      <div class="drill-hint" style="margin:0">Dòng có Số văn bản tự ghi minh chứng «Văn bản số … ngày …». Trạng thái tự tính theo Ngày hoàn thành so với Hạn.${nSheet ? ` ${nSheet} nhiệm vụ lấy từ Google Sheet sẽ được gửi Số văn bản + Ngày hoàn thành lên Sheet.` : ''}</div>`,
+    onOpen(b){
+      const so = b.querySelector('#cd-so'), ngay = b.querySelector('#cd-ngay');
+      b.querySelectorAll('.cd-r-so,.cd-r-ngay').forEach(inp=>inp.addEventListener('input', ()=>{ inp.dataset.touched = '1'; }));
+      const phu = (cls, v)=>b.querySelectorAll(cls).forEach(inp=>{ if(!inp.dataset.touched) inp.value = v; });
+      so.addEventListener('input', ()=>phu('.cd-r-so', so.value.trim()));
+      const doiNgay = ()=>{ if(ngay.value) phu('.cd-r-ngay', ngay.value); };
+      ngay.addEventListener('input', doiNgay); ngay.addEventListener('change', doiNgay);
+    },
+    onConfirm(b){
+      const chung = b.querySelector('#cd-proof').value.trim(), vals = {};
+      for(const row of b.querySelectorAll('.cd-row')){
+        const iSo = row.querySelector('.cd-r-so'), iNgay = row.querySelector('.cd-r-ngay');
+        const so = iSo.value.trim(), ngay = iNgay.value;
+        if(!ngay) return Dialog.error('Còn dòng chưa có Ngày hoàn thành.', iNgay);
+        const proof = so ? `Văn bản số ${so} ngày ${fmtVN(ngay)}` : chung;
+        if(!proof) return Dialog.error('Dòng này chưa có Số văn bản: nhập Số văn bản hoặc Ghi chú minh chứng chung.', iSo);
+        vals[row.dataset.ma] = {so, ngay, proof};
+      }
+      completeTasks(Object.keys(vals), ma=>vals[ma], opts.source);
     },
     onCancel: opts.onCancel,
   });

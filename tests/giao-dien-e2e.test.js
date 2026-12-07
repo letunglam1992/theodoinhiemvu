@@ -178,3 +178,61 @@ test('Phòng KHTC: chọn nhiều việc chưa xong rồi hoàn thành nhanh m�
   assert.deepEqual(loi, []);
   await ctx.close();
 });
+
+test('Phòng KHTC: lọc «Có thể đã xong», điền sẵn số văn bản gợi ý, mỗi việc một số riêng', {skip}, async () => {
+  const viec = (ma, han, ghiChu) => ({ma, tt: ma, so_hieu_vb: ma + '/UBND-THKT', noi_dung_vb: 'Văn bản ' + ma, nhiem_vu: 'Nhiệm vụ ' + ma,
+    cq_giao: 'UBND tỉnh', cq_chu_tri: 'Phòng Kế hoạch - Tài chính', ngay_ban_hanh: '01/11/2026', han_iso: han, nguoi_phu_trach: 'Kiên',
+    vai_tro_phong: 'Phòng chủ trì', ghi_chu: ghiChu});
+  const {ctx, page, loi} = await moTrang({tasks: [
+    viec('201', '2026-11-10', 'Đã báo cáo tại VB 77/BC-KHTC ngày 09/11/2026'),
+    viec('202', '2026-11-12', 'Đã trình lãnh đạo Sở'),
+    viec('203', '2026-11-15', 'Chưa báo cáo, chờ số liệu'),
+    viec('204', '2026-11-20', '')]});
+  await page.evaluate(() => window.__abNavigate('khtc'));
+  assert.equal(await page.textContent('#khtc-goiy-n'), '2');
+  await page.click('#khtc-goiy');
+  assert.equal(await page.getAttribute('#khtc-goiy', 'aria-pressed'), 'true');
+  assert.equal(await page.locator('#khtc-tbody tr').count(), 2);
+  assert.match(await page.textContent('#khtc-tbody'), /VB 77\/BC-KHTC ngày 09\/11\/2026/);
+  await page.check('#khtc-sel-all');
+  await page.click('#khtc-sel-complete');
+  const row = ma => page.locator(`#cd-rows .cd-row[data-ma="${ma}"]`);
+  assert.equal(await row('201').locator('.cd-r-so').inputValue(), '77/BC-KHTC');
+  assert.equal(await row('201').locator('.cd-r-ngay').inputValue(), '2026-11-09');
+  // Ô chung chỉ điền cho dòng chưa có giá trị gợi ý / chưa sửa tay
+  await page.fill('#cd-so', '88/TTr-KHTC');
+  await page.fill('#cd-ngay', '2026-11-11');
+  assert.equal(await row('202').locator('.cd-r-so').inputValue(), '88/TTr-KHTC');
+  assert.equal(await row('201').locator('.cd-r-so').inputValue(), '77/BC-KHTC');
+  await page.click('#p2d-ok');
+  await page.locator('#khtc-tbody .khtc-empty').waitFor();
+  const raw = await page.evaluate(() => JSON.parse(localStorage.getItem('task_dashboard_review_v2_tasks_raw')));
+  const by = Object.fromEntries(raw.map(t => [t.ma, t]));
+  assert.equal(by['201'].so_cv_hoan_thanh, '77/BC-KHTC'); assert.equal(by['201'].ngay_hoan_thanh_iso, '2026-11-09');
+  assert.equal(by['202'].so_cv_hoan_thanh, '88/TTr-KHTC'); assert.equal(by['202'].ngay_hoan_thanh_iso, '2026-11-11');
+  assert.equal(by['202'].completion_proof, 'Văn bản số 88/TTr-KHTC ngày 11/11/2026');
+  assert.equal(by['203'].ngay_hoan_thanh_iso ?? null, null);
+  assert.equal(await page.textContent('#khtc-goiy-n'), '0');
+  assert.deepEqual(loi, []);
+  await ctx.close();
+});
+
+test('hoàn thành hàng loạt: dòng không có số văn bản bắt buộc có minh chứng chung', {skip}, async () => {
+  const viec = (ma) => ({ma, tt: ma, so_hieu_vb: ma + '/UBND', nhiem_vu: 'Nhiệm vụ ' + ma, cq_chu_tri: 'Phòng KH-TC',
+    han_iso: '2026-11-20', nguoi_phu_trach: 'Thư', vai_tro_phong: 'Phòng chủ trì'});
+  const {ctx, page} = await moTrang({tasks: [viec('301'), viec('302')]});
+  await page.evaluate(() => window.__abNavigate('khtc'));
+  await page.check('#khtc-sel-all');
+  await page.click('#khtc-sel-complete');
+  await page.locator('#cd-rows .cd-row[data-ma="301"] .cd-r-so').fill('5/BC-KHTC');
+  await page.click('#p2d-ok');
+  await page.locator('#p2-dialog-overlay .p2-err').waitFor();
+  assert.match(await page.textContent('#p2-dialog-overlay .p2-err'), /minh chứng/);
+  await page.fill('#cd-proof', 'Đã báo cáo tại cuộc họp giao ban');
+  await page.click('#p2d-ok');
+  await page.locator('#khtc-selbar[hidden]').waitFor({state: 'attached'});
+  const raw = await page.evaluate(() => JSON.parse(localStorage.getItem('task_dashboard_review_v2_tasks_raw')));
+  assert.equal(raw.find(t => t.ma === '302').completion_proof, 'Đã báo cáo tại cuộc họp giao ban');
+  assert.equal(raw.find(t => t.ma === '302').so_cv_hoan_thanh, null);
+  await ctx.close();
+});

@@ -241,4 +241,21 @@ test('đánh giá theo kỳ: giao, hoàn thành đúng/trễ, ngày trễ bình 
   assert.equal(cur.find(r => r.ten === 'Kiên').quaHan, 0);
 });
 
+test('gợi ý «có thể đã xong» từ Ghi chú / Lý do chậm, bỏ qua phủ định và số văn bản giao việc', () => {
+  const T = (o) => Object.assign({so_hieu_vb: '8632/UBND-THKT', status: 'qua_han_chua_xong'}, o);
+  const g = core.goiYDaXong(T({ghi_chu: 'Đã báo cáo tại VB số 1234/SNNMT-KHTC ngày 12/11/2026'}), '2026-12-07');
+  assert.equal(g.cum, 'da bao cao'); assert.equal(g.so, '1234/SNNMT-KHTC'); assert.equal(g.ngay, '2026-11-12');
+  assert.equal(core.goiYDaXong(T({ghi_chu: 'Chưa báo cáo, chờ số liệu'}), '2026-12-07'), null);
+  assert.equal(core.goiYDaXong(T({ghi_chu: 'Không trình được do thiếu hồ sơ'}), '2026-12-07'), null);
+  assert.equal(core.goiYDaXong(T({ghi_chu: 'Theo 8632/UBND-THKT, phòng đang tổng hợp'}), '2026-12-07'), null);
+  // số văn bản giao việc bị bỏ qua, lấy số kết quả phía sau
+  const g2 = core.goiYDaXong(T({delay_reason: 'Theo 8632/UBND-THKT; ĐÃ TRÌNH Sở tại Tờ trình 55/TTr-KHTC'}), '2026-12-07');
+  assert.equal(g2.cum, 'da trinh'); assert.equal(g2.so, '55/TTr-KHTC'); assert.equal(g2.ngay, '');
+  // ngày trong tương lai không được điền sẵn; việc đã hoàn thành không gợi ý
+  assert.equal(core.goiYDaXong(T({ghi_chu: 'Đã gửi CV 9/KHTC ngày 20/12/2026'}), '2026-12-07').ngay, '');
+  assert.equal(core.goiYDaXong(T({ghi_chu: 'Đã gửi', status: 'dung_han'}), '2026-12-07'), null);
+  assert.equal(core.goiYDaXong(T({ghi_chu: 'đã xong'}), '2026-12-07').cum, 'da xong');
+  assert.equal(core.goiYDaXong(T({ghi_chu: 'nộp đã gửi'}), '2026-12-07').cum, 'da gui');
+});
+
 console.log(`${count} tests passed`);
