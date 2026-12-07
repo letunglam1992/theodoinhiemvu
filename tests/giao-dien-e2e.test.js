@@ -36,12 +36,13 @@ after(async () => {
 });
 
 // Trang mới, ghi lại lỗi JS; tuỳ chọn cấu hình Web App giả lập trả lời theo action
-async function moTrang({viewport, webApp} = {}) {
+async function moTrang({viewport, webApp, tasks} = {}) {
   const ctx = await browser.newContext({viewport: viewport || {width: 1280, height: 900}, serviceWorkers: 'block'});
   const page = await ctx.newPage();
   const loi = [];
   page.on('pageerror', e => loi.push(e.message));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) loi.push(m.text()); });
+  if (tasks) await ctx.addInitScript(ds => { if (!localStorage.getItem('task_dashboard_review_v2_tasks_raw')) localStorage.setItem('task_dashboard_review_v2_tasks_raw', JSON.stringify(ds)); }, tasks);
   if (webApp) {
     await ctx.addInitScript(url => {
       localStorage.setItem('task_dashboard_review_v2_sheet_sync', JSON.stringify({enabled: true, webAppUrl: url, webAppSecret: 'bi-mat-thu', syncOnLoad: false}));
@@ -145,5 +146,35 @@ test('service worker: mở lại được khi mất mạng', {skip}, async () =>
   await page.waitForFunction(() => typeof window.__abNavigate === 'function' && typeof Chart === 'function' && typeof XLSX === 'object');
   assert.ok(await page.locator('#khtc-card').count() === 1);
   await ctx.setOffline(false);
+  await ctx.close();
+});
+
+test('Phòng KHTC: chọn nhiều việc chưa xong rồi hoàn thành nhanh một lần', {skip}, async () => {
+  const viec = (ma, han, nguoi, xong) => ({ma, tt: ma, so_hieu_vb: ma + '/UBND-THKT', noi_dung_vb: 'Văn bản ' + ma, nhiem_vu: 'Nhiệm vụ ' + ma,
+    cq_giao: 'UBND tỉnh', cq_chu_tri: 'Phòng Kế hoạch - Tài chính', ngay_ban_hanh: '01/11/2026', han_iso: han, nguoi_phu_trach: nguoi,
+    vai_tro_phong: 'Phòng chủ trì', so_cv_hoan_thanh: xong ? '9/BC' : null, ngay_hoan_thanh_iso: xong ? '2026-11-05' : null});
+  const {ctx, page, loi} = await moTrang({tasks: [viec('101', '2026-11-10', 'Kiên'), viec('102', '2026-11-12', 'Thư'),
+    viec('103', '2026-11-15', 'Kiên'), viec('104', '2026-11-20', 'Chưa phân công'), viec('105', '2026-11-08', 'Nhung', true)]});
+  await page.evaluate(() => window.__abNavigate('khtc'));
+  const o = page.locator('#khtc-tbody .khtc-sel');
+  assert.equal(await page.locator('#khtc-tbody tr').count(), 5);   // việc đã xong vẫn hiện nhưng không có ô chọn
+  const truoc = await o.count();
+  assert.equal(truoc, 4);
+  assert.equal(await page.locator('#khtc-selbar').isHidden(), true);
+  await o.nth(0).check();
+  await page.locator('#khtc-tbody td.col-sel').nth(1).click();      // bấm vùng ô cũng chọn được
+  assert.equal(await page.textContent('#khtc-sel-n'), '2');
+  assert.equal(await page.locator('#p2-dialog-overlay .modal-box').isVisible().catch(() => false), false); // không mở chi tiết
+  await page.click('#khtc-sel-complete');
+  await page.fill('#cd-so', '123/BC-KHTC');
+  await page.click('#p2d-ok');
+  await page.locator('#khtc-selbar[hidden]').waitFor({state: 'attached'});
+  assert.equal(await o.count(), truoc - 2);
+  // Chọn tất cả chỉ chọn việc chưa hoàn thành; bỏ chọn ẩn thanh thao tác
+  await page.check('#khtc-sel-all');
+  assert.equal(await page.textContent('#khtc-sel-n'), String(truoc - 2));
+  await page.click('#khtc-sel-clear');
+  assert.equal(await page.locator('#khtc-selbar').isHidden(), true);
+  assert.deepEqual(loi, []);
   await ctx.close();
 });

@@ -1585,6 +1585,12 @@ body{background:var(--bg)}
 .khtc-config label{display:block;font-weight:600;font-size:13px;margin:10px 0 4px}
 .khtc-config select{font:inherit;padding:6px 8px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--card);color:var(--text)}
 .khtc-config summary{cursor:pointer;font-weight:600}
+.khtc-table .col-sel{width:34px;padding-right:0;cursor:default}
+.khtc-table .col-sel input{width:18px;height:18px;margin:2px 0 0;cursor:pointer;accent-color:var(--accent,#1d6b50)}
+.khtc-table tbody tr.is-selected{background:var(--surface-2)}
+.khtc-selbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px;padding:8px 10px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface-2);font-size:13px}
+.khtc-selbar[hidden]{display:none}
+.khtc-selbar .grow{flex:1 1 auto}
 .khtc-kpi-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
 .khtc-kpi-head select{font:inherit;font-size:13px;padding:6px 8px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--card);color:var(--text)}
 .khtc-kpi .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -2124,8 +2130,13 @@ body{background:var(--bg)}
       <div class="card"><div class="card-head"><h3 id="khtc-chart-title">Nhiệm vụ theo thành viên và trạng thái</h3></div><div class="chart-box" id="khtc-chart-box"><canvas id="chart-khtc" aria-labelledby="khtc-chart-title" role="img"></canvas></div></div>
       <div class="card">
         <div class="card-head"><h3 id="khtc-list-title">Danh sách nhiệm vụ</h3></div>
+        <div class="khtc-selbar" id="khtc-selbar" role="toolbar" aria-label="Thao tác với nhiệm vụ đã chọn" hidden>
+          <span class="grow"><b id="khtc-sel-n">0</b> nhiệm vụ đã chọn</span>
+          <button type="button" class="btn-primary" id="khtc-sel-complete"><svg class="ic"><use href="#i-check-circle"/></svg>Hoàn thành các việc đã chọn</button>
+          <button type="button" class="btn-custom-filter" id="khtc-sel-clear">Bỏ chọn</button>
+        </div>
         <div class="table-scroll"><table class="khtc-table" aria-labelledby="khtc-list-title">
-          <thead><tr><th scope="col">Số ký hiệu</th><th scope="col">Nội dung nhiệm vụ</th><th scope="col" class="col-opt">Vai trò phòng</th><th scope="col">Người tham mưu</th><th scope="col">Hạn</th><th scope="col">Trạng thái</th></tr></thead>
+          <thead><tr><th scope="col" class="col-sel"><input type="checkbox" id="khtc-sel-all" aria-label="Chọn tất cả nhiệm vụ chưa hoàn thành trong danh sách" title="Chọn tất cả việc chưa hoàn thành"></th><th scope="col">Số ký hiệu</th><th scope="col">Nội dung nhiệm vụ</th><th scope="col" class="col-opt">Vai trò phòng</th><th scope="col">Người tham mưu</th><th scope="col">Hạn</th><th scope="col">Trạng thái</th></tr></thead>
           <tbody id="khtc-tbody"></tbody>
         </table></div>
       </div>
@@ -5070,6 +5081,7 @@ function renderAll(prevSummary){
 
 // ===== PHÒNG KHTC THEO THÀNH VIÊN + PHẠM VI "CỦA TÔI / CẢ PHÒNG" =====
 const KHTC_UI = {member: '', role: ''};
+const KHTC_SEL = new Set();   // mã nhiệm vụ đang chọn để hoàn thành nhanh
 const KHTC_BUCKET_LABEL = {overdue:'Quá hạn', upcoming:'Sắp đến hạn (≤3 ngày)', progress:'Đang thực hiện', ontime:'Hoàn thành đúng/trước hạn', late:'Hoàn thành quá hạn', done:'Hoàn thành (chưa đủ ngày đánh giá)'};
 const KHTC_BUCKET_TOKEN = {overdue:'overdue', upcoming:'late', progress:'progress', ontime:'ontime', late:'late', done:'unknown'};
 function khtcTasks(){ return ALL_TASKS.filter(t=>!KHTC_UI.role || KHTC.vaiTroPhong(t) === KHTC_UI.role); }
@@ -5094,13 +5106,27 @@ function renderKhtcTable(){
   const list = khtcListTasks(), today = todayISO();
   const title = document.getElementById('khtc-list-title');
   if(title) title.textContent = `Danh sách nhiệm vụ — ${KHTC_UI.member || 'cả phòng'} (${list.length})`;
-  if(!list.length){ tb.innerHTML = `<tr><td colspan="6" class="khtc-empty">Không có nhiệm vụ phù hợp. Chọn thành viên hoặc vai trò khác.</td></tr>`; return; }
+  // Bỏ khỏi vùng chọn các việc đã hoàn thành hoặc không còn trong danh sách
+  const conLai = new Set(list.filter(t=>!COMPLETION_STATUSES.includes(t.status)).map(t=>t.ma));
+  [...KHTC_SEL].forEach(ma=>{ if(!conLai.has(ma)) KHTC_SEL.delete(ma); });
+  renderKhtcSelBar(conLai);
+  if(!list.length){ tb.innerHTML = `<tr><td colspan="7" class="khtc-empty">Không có nhiệm vụ phù hợp. Chọn thành viên hoặc vai trò khác.</td></tr>`; return; }
   tb.innerHTML = list.map(t=>{
-    const b = KHTC.bucket(t, today);
-    return `<tr tabindex="0" data-ma="${escH(t.ma)}"><td>${escH(t.so_hieu_vb || '—')}</td><td>${escH(clipText(t.nhiem_vu || taskTitle(t), 220))}</td>
+    const b = KHTC.bucket(t, today), xong = COMPLETION_STATUSES.includes(t.status), on = KHTC_SEL.has(t.ma);
+    const cb = xong ? '' : `<input type="checkbox" class="khtc-sel" data-ma="${escH(t.ma)}"${on ? ' checked' : ''} aria-label="Chọn ${escH(t.so_hieu_vb || 'nhiệm vụ')} để hoàn thành nhanh">`;
+    return `<tr tabindex="0" data-ma="${escH(t.ma)}"${on ? ' class="is-selected"' : ''}><td class="col-sel">${cb}</td><td>${escH(t.so_hieu_vb || '—')}</td><td>${escH(clipText(t.nhiem_vu || taskTitle(t), 220))}</td>
       <td class="col-opt">${escH(KHTC.vaiTroPhong(t))}</td><td>${escH(t.nguoi_phu_trach || KHTC.UNASSIGNED)}</td>
       <td>${t.han_iso ? fmtVN(t.han_iso) : '—'}</td><td><span class="status-chip st-${t.status}">${escH(b === 'upcoming' ? 'Sắp đến hạn' : (STATUS_SHORT[t.status] || STATUS_LABELS[t.status] || ''))}</span></td></tr>`;
   }).join('');
+}
+function renderKhtcSelBar(conLai){
+  const bar = document.getElementById('khtc-selbar'), all = document.getElementById('khtc-sel-all');
+  if(bar){ bar.hidden = KHTC_SEL.size === 0; document.getElementById('khtc-sel-n').textContent = KHTC_SEL.size; }
+  if(all){
+    all.disabled = conLai.size === 0;
+    all.checked = conLai.size > 0 && KHTC_SEL.size === conLai.size;
+    all.indeterminate = KHTC_SEL.size > 0 && KHTC_SEL.size < conLai.size;
+  }
 }
 function renderKhtcChart(rows){
   const el = document.getElementById('chart-khtc'); if(!el || typeof Chart === 'undefined') return;
@@ -5194,8 +5220,32 @@ function setupKhtc(){
     kpiSel.addEventListener('change', ()=>{ try{ localStorage.setItem('task_dashboard_khtc_kpi_period', kpiSel.value); }catch(e){} renderKhtcKpi(); });
   }
   const tb = document.getElementById('khtc-tbody');
-  tb?.addEventListener('click', e=>{ const tr = e.target.closest('tr[data-ma]'); if(tr) openModal(tr.dataset.ma); });
-  tb?.addEventListener('keydown', e=>{ const tr = e.target.closest('tr[data-ma]'); if(tr && (e.key === 'Enter' || e.key === ' ')){ e.preventDefault(); openModal(tr.dataset.ma); } });
+  tb?.addEventListener('click', e=>{
+    const cell = e.target.closest('td.col-sel');
+    if(cell){
+      const cb = cell.querySelector('.khtc-sel'); if(!cb) return;
+      if(e.target !== cb) cb.checked = !cb.checked;   // bấm vào vùng ô cũng chọn được
+      if(cb.checked) KHTC_SEL.add(cb.dataset.ma); else KHTC_SEL.delete(cb.dataset.ma);
+      renderKhtcTable(); tb.querySelector(`.khtc-sel[data-ma="${CSS.escape(cb.dataset.ma)}"]`)?.focus();
+      return;
+    }
+    const tr = e.target.closest('tr[data-ma]'); if(tr) openModal(tr.dataset.ma);
+  });
+  tb?.addEventListener('keydown', e=>{
+    if(e.target.classList && e.target.classList.contains('khtc-sel')) return;
+    const tr = e.target.closest('tr[data-ma]'); if(tr && (e.key === 'Enter' || e.key === ' ')){ e.preventDefault(); openModal(tr.dataset.ma); }
+  });
+  document.getElementById('khtc-sel-all')?.addEventListener('change', e=>{
+    const chuaXong = khtcListTasks().filter(t=>!COMPLETION_STATUSES.includes(t.status));
+    if(e.target.checked) chuaXong.forEach(t=>KHTC_SEL.add(t.ma)); else KHTC_SEL.clear();
+    renderKhtcTable();
+  });
+  document.getElementById('khtc-sel-clear')?.addEventListener('click', ()=>{ KHTC_SEL.clear(); renderKhtcTable(); });
+  document.getElementById('khtc-sel-complete')?.addEventListener('click', ()=>{
+    const ds = ALL_TASKS.filter(t=>KHTC_SEL.has(t.ma));
+    if(!ds.length){ KHTC_SEL.clear(); renderKhtcTable(); return; }
+    openCompletionDialog(ds, {source:'Phòng KHTC — hàng loạt'});
+  });
   document.getElementById('khtc-export')?.addEventListener('click', ()=>{
     const list = khtcListTasks();
     if(!list.length){ Toast.show?.('Không có nhiệm vụ để xuất.'); return; }
