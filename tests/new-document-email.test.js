@@ -32,7 +32,7 @@ function env(initial=[]){
     Utilities:{getUuid:()=>`uuid-${++uuid}`,formatDate(date,tz,format){const parts=new Intl.DateTimeFormat('en-GB',{timeZone:tz==='UTC'?'UTC':'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(date);const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));if(format==='yyyy-MM-dd')return `${p.year}-${p.month}-${p.day}`;return `${p.day}/${p.month}/${p.year}`+(format.includes('HH')?` ${p.hour}:${p.minute}:${p.second}`:'');}},
     Session:{getEffectiveUser:()=>({getEmail:()=> 'owner@example.com'})},
     MailApp:{getRemainingDailyQuota:()=>ctx.quota,sendEmail:m=>{if(ctx.failMail)throw Error('mail failed');mails.push(m);ctx.quota--; }},
-    ScriptApp:{getProjectTriggers:()=>triggers.slice(),deleteTrigger:t=>triggers.splice(triggers.indexOf(t),1),newTrigger(handler){const b={timeBased:()=>b,everyMinutes(n){b.minutes=n;return b;},create(){const t={getHandlerFunction:()=>handler,minutes:b.minutes};triggers.push(t);return t;}};return b;}},
+    ScriptApp:{getProjectTriggers:()=>triggers.slice(),deleteTrigger:t=>triggers.splice(triggers.indexOf(t),1),WeekDay:{MONDAY:'MONDAY'},newTrigger(handler){const b={timeBased:()=>b,everyMinutes(n){b.minutes=n;return b;},onWeekDay(d){b.weekDay=d;return b;},atHour(h){b.hour=h;return b;},everyDays(){return b;},inTimezone(){return b;},create(){const t={getHandlerFunction:()=>handler,minutes:b.minutes,weekDay:b.weekDay,hour:b.hour};triggers.push(t);return t;}};return b;}},
     Logger:{log:s=>logs.push(s)},quota:100,failMail:false
   };
   vm.createContext(ctx);vm.runInContext(source,ctx);
@@ -57,7 +57,7 @@ test('disabled feature does not send and preserves prior registry',()=>{const e=
 test('missing registry fails closed instead of mailing every old task',()=>{const e=setup([task('Old','20/10/2026')]);e.sheets.splice(e.sheets.findIndex(s=>s.name==='Theo dõi báo văn bản mới'),1);assert.equal(e.ctx.chayBaoVanBanMoi().ok,false);assert.equal(e.mails.length,0);e.ctx.caiDatBaoVanBanMoi();assert.equal(e.ctx.chayBaoVanBanMoi().sent,0);});
 test('recipient can be changed through sheet configuration',()=>{const e=setup();const cfg=e.ss.getSheetByName('Cấu hình nhắc hạn');cfg.data.find(r=>r[0]==='Email nhận văn bản mới')[1]='lam@example.com';e.sheet.appendRow(task('New','20/10/2026'));e.ctx.chayBaoVanBanMoi();assert.equal(e.mails[0].to,'lam@example.com');});
 test('multiple/invalid recipients are rejected without consuming pending tasks',()=>{const e=setup();e.ss.getSheetByName('Cấu hình nhắc hạn').data.find(r=>r[0]==='Email nhận văn bản mới')[1]='a@example.com,b@example.com';e.sheet.appendRow(task('New','20/10/2026'));assert.equal(e.ctx.chayBaoVanBanMoi().ok,false);assert.equal(e.mails.length,0);});
-test('status reports configured address, enabled state and errors without sending',()=>{const e=setup();let r=e.ctx.trangThaiBaoVanBanMoi_(e.ctx.docBang_(e.sheet));assert.equal(r.enabled,true);assert.equal(r.version,7);assert.equal(r.email,'owner@example.com');assert.equal(e.mails.length,0);e.ctx.huyBaoVanBanMoi();r=e.ctx.trangThaiBaoVanBanMoi_(e.ctx.docBang_(e.sheet));assert.equal(r.enabled,false);});
+test('status reports configured address, enabled state and errors without sending',()=>{const e=setup();let r=e.ctx.trangThaiBaoVanBanMoi_(e.ctx.docBang_(e.sheet));assert.equal(r.enabled,true);assert.equal(r.version,8);assert.equal(r.email,'owner@example.com');assert.equal(e.mails.length,0);e.ctx.huyBaoVanBanMoi();r=e.ctx.trangThaiBaoVanBanMoi_(e.ctx.docBang_(e.sheet));assert.equal(r.enabled,false);});
 test('email escapes document content and rejects unsafe dashboard URL',()=>{const e=setup();const cfg=e.ss.getSheetByName('Cấu hình nhắc hạn');cfg.data.find(r=>r[0]==='Đường link dashboard')[1]='javascript:alert(1)';e.sheet.appendRow(task('<script>bad</script>','20/10/2026'));e.ctx.chayBaoVanBanMoi();assert.match(e.mails[0].htmlBody,/&lt;script&gt;/);assert.doesNotMatch(e.mails[0].htmlBody,/<script>|href="javascript:/);});
 test('partial quota failure retries only the unsent portion',()=>{const e=setup();for(let i=0;i<45;i++)e.sheet.appendRow(task('New '+i,'20/10/2026'));e.ctx.quota=1;let r=e.ctx.chayBaoVanBanMoi();assert.equal(r.ok,false);assert.equal(r.notified,30);e.ctx.quota=1;r=e.ctx.chayBaoVanBanMoi();assert.equal(r.notified,15);assert.equal(e.mails.length,2);});
 test('a copied row receives its own notification identity',()=>{const e=setup();e.sheet.appendRow(task('New','20/10/2026'));e.ctx.chayBaoVanBanMoi();e.sheet.appendRow(e.sheet.data[1].slice());assert.equal(e.ctx.chayBaoVanBanMoi().notified,1);assert.notEqual(e.sheet.data[1][15],e.sheet.data[2][15]);});
@@ -165,4 +165,49 @@ test('văn bản trình tồn: mỗi ngày một email cho dòng nhận từ N n
   const tv = JSON.parse(JSON.stringify(e.ctx.tenTrongDanhBa_()));
   assert.deepEqual(tv, ['Trần Huyền Thương'], 'bỏ dòng ví dụ «Nguyễn Văn A»');
 });
+// ---- v8: sức khỏe hệ thống + tổng hợp tuần ----
+const vnDate=(offset)=>{const d=new Date(Date.now()+7*3600000+offset*86400000);return `${String(d.getUTCDate()).padStart(2,'0')}/${String(d.getUTCMonth()+1).padStart(2,'0')}/${d.getUTCFullYear()}`;};
+function setLeader(e,email){const cfg=e.ss.getSheetByName('Cấu hình nhắc hạn');cfg.data.find(r=>r[0]==='Email lãnh đạo nhận bản tổng hợp')[1]=email;}
+test('health lists automatic schedules, quota and recent log without sending email',()=>{
+  const e=setup();e.ctx.caiDatBaoCaoTuan();
+  const r=e.ctx.actionHealth_();
+  assert.equal(r.ok,true);assert.equal(r.version,8);assert.equal(r.mailQuota,100);
+  const by=Object.fromEntries(r.triggers.map(t=>[t.ham,t.soLich]));
+  assert.equal(by.chayBaoVanBanMoi,1);assert.equal(by.guiBaoCaoTuan,1);assert.equal(by.guiNhacHan,0);assert.equal(by.chayDongBoCalendar,0);
+  assert.equal(r.newDocument.enabled,true);assert.ok(r.log.length>=1);assert.equal(e.mails.length,0);
+});
+test('weekly report trigger runs on Monday and reinstall replaces only its own trigger',()=>{
+  const e=setup();e.ctx.caiDatBaoCaoTuan();e.ctx.caiDatBaoCaoTuan();
+  const w=e.triggers.filter(t=>t.getHandlerFunction()==='guiBaoCaoTuan');
+  assert.equal(w.length,1);assert.equal(w[0].weekDay,'MONDAY');assert.equal(w[0].hour,7);
+  assert.equal(e.triggers.filter(t=>t.getHandlerFunction()==='chayBaoVanBanMoi').length,1);
+  assert.equal(e.ctx.huyBaoCaoTuan(),1);
+});
+test('weekly report without leader email fails closed and records the error',()=>{
+  const e=setup();const r=e.ctx.guiBaoCaoTuan();
+  assert.equal(r.ok,false);assert.equal(e.mails.length,0);assert.match(e.ctx.actionHealth_().weekly.lastError,/Email lãnh đạo/);
+});
+test('weekly report groups overdue, due this week, unassigned and completed last week',()=>{
+  const e=setup([
+    task('Qua han <b>',vnDate(-3)),
+    task('Trong tuan',vnDate(2)),
+    task('Xa',vnDate(30)),
+    task('Chua giao',vnDate(20),{12:''}),
+    task('Xong tuan qua',vnDate(-5),{10:'12/BC',11:vnDate(-2)}),
+    task('Xong lau roi',vnDate(-40),{10:'9/BC',11:vnDate(-30)})
+  ]);
+  setLeader(e,'lanhdao@example.com, pho@example.com');
+  const r=e.ctx.guiBaoCaoTuan();
+  assert.equal(r.ok,true);assert.equal(r.quaHan,1);assert.equal(r.trongTuan,1);assert.equal(r.chuaPhanCong,1);assert.equal(r.daXong,1);
+  assert.equal(e.mails.length,1);assert.equal(e.mails[0].to,'lanhdao@example.com,pho@example.com');
+  assert.match(e.mails[0].subject,/1 quá hạn, 1 đến hạn trong tuần, 1 hoàn thành tuần qua/);
+  assert.match(e.mails[0].htmlBody,/trễ 3 ngày/);assert.match(e.mails[0].htmlBody,/Qua han &lt;b&gt;/);
+  assert.doesNotMatch(e.mails[0].htmlBody,/Xong lau roi/);
+  assert.notEqual(e.ctx.actionHealth_().weekly.lastSentAt,'');
+});
+test('weekly report respects exhausted quota',()=>{
+  const e=setup();setLeader(e,'lanhdao@example.com');e.ctx.quota=0;
+  assert.equal(e.ctx.guiBaoCaoTuan().ok,false);assert.equal(e.mails.length,0);
+});
+
 console.log(`${count} tests passed`);

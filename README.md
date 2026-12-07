@@ -2,6 +2,26 @@
 
 Dashboard tĩnh trên Vercel/Netlify, kết nối Google Sheet qua CSV và Apps Script. Lối tắt màn hình chính khởi chạy tại `/`.
 
+## Phiên bản Apps Script
+
+Dashboard đọc số phiên bản từ bản mã nhúng (`var SCRIPT_VERSION`) và cảnh báo khi Web App đang chạy bản cũ hơn. Mỗi lần nâng phiên bản: dán `gas-backend/Code.gs`, giữ `MA_BI_MAT`, **Triển khai → Quản lý các bản triển khai → Sửa → Phiên bản mới**.
+
+| Phiên bản | Nội dung |
+|---|---|
+| 8 | Thẻ **Sức khỏe hệ thống** (action `health`: lịch tự động, hạn mức email, lỗi gần nhất, nhật ký); email **tổng hợp tuần** sáng thứ Hai (`caiDatBaoCaoTuan`). |
+| 7 | Cột P «Vai trò phòng», theo dõi nhiệm vụ Phòng KHTC theo thành viên. |
+| 6 | Đọc biểu chuyên đề KH 281 / CV 6429 có xác thực. |
+| 5 | Email báo văn bản mới có thời hạn. |
+| 4 | Đồng bộ Google Calendar. |
+| 3 | Xóa hẳn dòng trên Sheet. |
+| 2 | Ghi ngược 2 chiều, phát hiện xung đột theo từng ô. |
+
+## Sức khỏe hệ thống và tổng hợp tuần (Apps Script v8)
+
+- **Đồng bộ Google Sheet → Sức khỏe hệ thống → Kiểm tra sức khỏe**: liệt kê 4 lịch tự động (nhắc hạn, báo văn bản mới, Calendar, tổng hợp tuần) với trạng thái đang chạy / chưa cài / trùng lịch và hàm cần chạy để sửa; hạn mức email còn lại; lần chạy và lỗi gần nhất; 8 dòng nhật ký mới nhất. Chỉ đọc, không gửi thư.
+- **Tổng hợp tuần**: điền «Email lãnh đạo nhận bản tổng hợp» trong tab «Cấu hình nhắc hạn», chạy `caiDatBaoCaoTuan` một lần. Sáng thứ Hai, cùng giờ nhắc hạn, gửi một email gồm: số việc đang thực hiện, quá hạn, đến hạn 7 ngày tới, chưa phân công (cột M trống hoặc «Chưa phân công»), đã hoàn thành trong 7 ngày qua (kèm số ngày trễ). Mỗi mục tối đa 40 dòng. Thiếu email hoặc hết hạn mức: không gửi, ghi lỗi vào nhật ký và thẻ Sức khỏe. Gửi ngay: `guiBaoCaoTuan`; dừng: `huyBaoCaoTuan`.
+- **Phòng KHTC → Đánh giá theo kỳ** (chỉ trên dashboard): chọn tháng/quý/năm này hoặc kỳ trước. Mỗi thành viên có: được giao (theo ngày ban hành), hoàn thành trong kỳ, đúng hạn, trễ hạn, tỷ lệ đúng hạn, số ngày trễ bình quân, quá hạn chưa xong tính đến cuối kỳ (hoặc hôm nay). Việc đã hoàn thành nhưng thiếu ngày hoàn thành không được tính.
+
 ## Email báo văn bản mới có thời hạn (Apps Script v5)
 
 Gmail báo nhiệm vụ mới được đưa vào Google Sheet; Google Calendar theo dõi các mốc hạn. Chức năng báo mới chạy trên Apps Script, không cần mở dashboard và không phụ thuộc Vercel chạy tác vụ nền.

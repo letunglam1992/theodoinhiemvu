@@ -1,7 +1,7 @@
 /**
  * =====================================================================================
  *  MÃ GOOGLE APPS SCRIPT — ĐỒNG BỘ 2 CHIỀU DASHBOARD ⇄ GOOGLE SHEET + EMAIL NHẮC HẠN
- *  Phiên bản giao thức: 7  (dashboard kiểm tra qua nút "Kiểm tra kết nối")
+ *  Phiên bản giao thức: 8  (dashboard kiểm tra qua nút "Kiểm tra kết nối")
  * =====================================================================================
  *
  *  HƯỚNG DẪN CÀI ĐẶT (7 BƯỚC — làm 1 lần, trên chính Google Sheet đang nhập liệu)
@@ -38,6 +38,10 @@
  *  9. Nhiệm vụ Phòng KHTC theo thành viên: chạy "caiDatTheoDoiKHTC" một lần. Hàm thêm cột P "Vai trò phòng"
  *     ngay sau cột Ghi chú (O), tạo tab "Cau hinh quet KHTC" (từ khóa + thành viên, tự sửa được) và tab chỉ xem
  *     "Theo doi phong KHTC" (tổng hợp theo thành viên bằng công thức). Chạy lại không ghi đè dữ liệu đã có.
+ * 10. Email tổng hợp tuần (sáng thứ Hai) cho lãnh đạo: điền "Email lãnh đạo nhận bản tổng hợp" trong sheet
+ *     "Cấu hình nhắc hạn", rồi chạy "caiDatBaoCaoTuan" một lần. Gồm việc quá hạn, đến hạn trong tuần, chưa phân công
+ *     và việc đã hoàn thành tuần trước. Gửi thử ngay: chạy "guiBaoCaoTuan"; dừng: chạy "huyBaoCaoTuan".
+ *     Dashboard → Đồng bộ Google Sheet → "Sức khỏe hệ thống" cho biết các lịch tự động còn chạy hay không.
  *
  *  LƯU Ý QUAN TRỌNG
  *  - KHÔNG xoá / đổi tên các cột tiêu đề của sheet dữ liệu (dòng 1). Mã tìm cột THEO TÊN tiêu đề nên vẫn đúng
@@ -80,7 +84,8 @@ var MAC_DINH_NHAC_HAN = {
 };
 // =====================================================================
 
-var SCRIPT_VERSION = 7; // v7: cột tùy chọn "Vai trò phòng" + theo dõi nhiệm vụ Phòng KHTC theo thành viên
+var SCRIPT_VERSION = 8; // v8: kiểm tra sức khỏe hệ thống (action health) + email tổng hợp tuần cho lãnh đạo
+// v7: cột tùy chọn "Vai trò phòng" + theo dõi nhiệm vụ Phòng KHTC theo thành viên
 
 // 15 cột của mẫu nhập liệu + cột tùy chọn P: field = tên trường dùng trong giao thức với dashboard.
 // Cột tuyChon: thiếu tiêu đề thì không dự phòng theo vị trí (vị trí đó có thể là cột ẩn của Calendar/báo mới).
@@ -372,6 +377,7 @@ function doPost(e) {
   try {
     var action = req.action || 'ping';
     if (action === 'kh281Data') return traJson_(docChuyenDeKH281_());
+    if (action === 'health') return traJson_(actionHealth_());
     if (action === 'testReminder' || action === 'reminderPreview') {
       var kq = chayNhacHan_({previewOnly: action === 'reminderPreview', testTo: action === 'testReminder' ? String(req.email || '').trim() : ''});
       return traJson_(kq);
@@ -526,8 +532,17 @@ function caiDatDongBoCalendar() {
 function chayDongBoCalendar() {
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
-  try { return dongBoCalendar_(docBang_(laySheetDuLieu_(null))); }
-  finally { lock.releaseLock(); }
+  var props = PropertiesService.getScriptProperties(), luc = Utilities.formatDate(new Date(), CAU_HINH.MUI_GIO, 'dd/MM/yyyy HH:mm:ss');
+  try {
+    var kq = dongBoCalendar_(docBang_(laySheetDuLieu_(null)));
+    props.setProperty('CALENDAR_LAST_RUN', luc);
+    props.setProperty('CALENDAR_LAST_ERROR', kq && kq.ok === false ? String((kq.errors || []).join('; ') || kq.error || 'Lỗi').slice(0, 500) : '');
+    return kq;
+  } catch (err) {
+    props.setProperty('CALENDAR_LAST_RUN', luc);
+    props.setProperty('CALENDAR_LAST_ERROR', String(err && err.message || err).slice(0, 500));
+    throw err;
+  } finally { lock.releaseLock(); }
 }
 function huyDongBoCalendar() {
   var count = 0;
@@ -1404,4 +1419,150 @@ function caiDatTheoDoiKHTC() {
             taoCauHinh: cfg.created, taoTheoDoi: view.created, cuPhapCongThuc: view.cuPhap};
   Logger.log(JSON.stringify(kq));
   return kq;
+}
+
+// =====================================================================================
+//  SỨC KHỎE HỆ THỐNG — dashboard hỏi qua action "health" (đã kiểm tra mã bí mật ở doPost)
+// =====================================================================================
+var LICH_TU_DONG = [
+  {ham: 'guiNhacHan', ten: 'Email nhắc hạn hằng ngày', caiDat: 'caiDatNhacHan'},
+  {ham: 'chayBaoVanBanMoi', ten: 'Báo văn bản mới (5 phút)', caiDat: 'caiDatBaoVanBanMoi'},
+  {ham: 'chayDongBoCalendar', ten: 'Đồng bộ Google Calendar (15 phút)', caiDat: 'caiDatDongBoCalendar'},
+  {ham: 'guiBaoCaoTuan', ten: 'Email tổng hợp tuần (thứ Hai)', caiDat: 'caiDatBaoCaoTuan'}
+];
+
+function nhatKyGanNhat_(soDong) {
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CAU_HINH.TEN_SHEET_NHAT_KY);
+  if (!sh || sh.getLastRow() < 2) return [];
+  var n = Math.min(soDong, sh.getLastRow() - 1);
+  return sh.getRange(sh.getLastRow() - n + 1, 1, n, 5).getDisplayValues().reverse().map(function (r) {
+    return {thoiGian: r[0], loai: r[1], soEmail: r[2], soNhiemVu: r[3], ghiChu: r[4]};
+  });
+}
+
+function actionHealth_() {
+  var props = PropertiesService.getScriptProperties();
+  var dem = {};
+  ScriptApp.getProjectTriggers().forEach(function (t) { var h = t.getHandlerFunction(); dem[h] = (dem[h] || 0) + 1; });
+  var cfg = docCauHinhNhacHan_();
+  var quota = null;
+  try { quota = MailApp.getRemainingDailyQuota(); } catch (e) { quota = null; }
+  return {ok: true, version: SCRIPT_VERSION,
+    triggers: LICH_TU_DONG.map(function (l) { return {ham: l.ham, ten: l.ten, caiDat: l.caiDat, soLich: dem[l.ham] || 0}; }),
+    mailQuota: quota,
+    newDocument: {enabled: props.getProperty('NEW_DOCUMENT_ENABLED') === 'true', lastCheckedAt: props.getProperty('NEW_DOCUMENT_LAST_CHECK') || '',
+      lastSentAt: props.getProperty('NEW_DOCUMENT_LAST_SENT') || '', lastError: props.getProperty('NEW_DOCUMENT_LAST_ERROR') || ''},
+    calendar: {configured: !!props.getProperty('CALENDAR_NHIEM_VU_ID'), lastRunAt: props.getProperty('CALENDAR_LAST_RUN') || '',
+      lastError: props.getProperty('CALENDAR_LAST_ERROR') || ''},
+    weekly: {lastSentAt: props.getProperty('WEEKLY_LAST_SENT') || '', lastError: props.getProperty('WEEKLY_LAST_ERROR') || '',
+      recipients: String(cfg.emailLanhDao || '').split(/[,;\s]+/).filter(laEmailHopLe_).length},
+    log: nhatKyGanNhat_(8),
+    serverTime: Utilities.formatDate(new Date(), CAU_HINH.MUI_GIO, 'dd/MM/yyyy HH:mm:ss')};
+}
+
+// =====================================================================================
+//  EMAIL TỔNG HỢP TUẦN — sáng thứ Hai gửi "Email lãnh đạo nhận bản tổng hợp"
+// =====================================================================================
+// Gom: quá hạn chưa xong, đến hạn trong 7 ngày tới, chưa phân công (chưa xong), hoàn thành trong 7 ngày qua.
+function gomBaoCaoTuan_() {
+  var tz = CAU_HINH.MUI_GIO, now = new Date();
+  var p = Utilities.formatDate(now, tz, 'yyyy-MM-dd').split('-');
+  var homNay = Date.UTC(+p[0], +p[1] - 1, +p[2]);
+  var bang = docBang_(laySheetDuLieu_(null));
+  var out = {homNay: Utilities.formatDate(now, tz, 'dd/MM/yyyy'), quaHan: [], trongTuan: [], chuaPhanCong: [], daXong: [], tongDangLam: 0};
+  for (var r = bang.headerRow + 1; r <= bang.values.length; r++) {
+    if (!dongCoDuLieu_(bang, r)) continue;
+    var nguoi = chuanHoa_(giaTri_(bang, r, 'nguoi_phu_trach'));
+    var t = {row: r, soHieu: chuanHoa_(giaTri_(bang, r, 'so_hieu_vb')), trichYeu: chuanHoa_(giaTri_(bang, r, 'noi_dung_vb')),
+             nhiemVu: chuanHoa_(giaTri_(bang, r, 'nhiem_vu')), chuTri: chuanHoa_(giaTri_(bang, r, 'cq_chu_tri')) || 'Chưa xác định',
+             han: chuanHoa_(giaTri_(bang, r, 'han_iso')), nguoi: nguoi};
+    var soHt = chuanHoa_(giaTri_(bang, r, 'so_cv_hoan_thanh')), ngayHt = parseNgay_(giaTri_(bang, r, 'ngay_hoan_thanh_iso'));
+    var han = parseNgay_(t.han);
+    if (soHt || ngayHt !== null || chuanHoa_(giaTri_(bang, r, 'ngay_hoan_thanh_iso'))) {
+      if (ngayHt !== null && ngayHt < homNay && ngayHt >= homNay - 7 * 86400000) {
+        t.ngayHt = chuanHoa_(giaTri_(bang, r, 'ngay_hoan_thanh_iso'));
+        t.treNgay = han !== null && ngayHt > han ? Math.round((ngayHt - han) / 86400000) : 0;
+        out.daXong.push(t);
+      }
+      continue;
+    }
+    out.tongDangLam++;
+    if (!nguoi || khongDau_(nguoi) === 'chua phan cong') out.chuaPhanCong.push(t);
+    if (han === null) continue;
+    t.conLai = Math.round((han - homNay) / 86400000);
+    if (t.conLai < 0) out.quaHan.push(t);
+    else if (t.conLai <= 6) out.trongTuan.push(t);
+  }
+  var sx = function (a, b) { return (a.conLai == null ? 1e9 : a.conLai) - (b.conLai == null ? 1e9 : b.conLai); };
+  out.quaHan.sort(sx); out.trongTuan.sort(sx); out.chuaPhanCong.sort(sx);
+  return out;
+}
+
+function emailBaoCaoTuan_(cfg, g) {
+  var o = 'style="padding:6px 10px;border:1px solid #e3e0d5;font-size:13px;text-align:center"';
+  var tom = '<table role="presentation" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin:4px 0 14px"><tr>' +
+    ['Đang thực hiện', 'Quá hạn', 'Đến hạn 7 ngày tới', 'Chưa phân công', 'Hoàn thành tuần qua'].map(function (x) { return '<th ' + o + '>' + x + '</th>'; }).join('') + '</tr><tr>' +
+    [g.tongDangLam, g.quaHan.length, g.trongTuan.length, g.chuaPhanCong.length, g.daXong.length].map(function (x, i) {
+      return '<td ' + o + '><b style="font-size:16px' + (i === 1 && x ? ';color:#a02b20' : '') + '">' + x + '</b></td>'; }).join('') + '</tr></table>';
+  var muc = function (tieuDe, ds, mau) {
+    if (!ds.length) return '';
+    var hien = ds.slice(0, 40);
+    return '<h3 style="font-size:14px;margin:16px 0 4px;color:' + (mau || '#1d6b50') + '">' + esc_(tieuDe) + ' — ' + ds.length + ' nhiệm vụ</h3>' +
+      bangNhiemVuHtml_(hien, true) + (ds.length > hien.length ? '<p style="margin:0 0 8px;font-size:12.5px;color:#5b665f">… và ' + (ds.length - hien.length) + ' nhiệm vụ khác (xem trên dashboard).</p>' : '');
+  };
+  var xong = '';
+  if (g.daXong.length) {
+    var td = 'style="padding:6px 10px;border-bottom:1px solid #e3e0d5;font-size:13px;vertical-align:top"';
+    xong = '<h3 style="font-size:14px;margin:16px 0 4px;color:#1d6b50">Đã hoàn thành trong 7 ngày qua — ' + g.daXong.length + ' nhiệm vụ</h3>' +
+      '<table role="presentation" cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%">' +
+      g.daXong.slice(0, 40).map(function (t) {
+        return '<tr><td ' + td + ' nowrap>' + esc_(t.soHieu || '—') + '</td><td ' + td + '>' + esc_(catNgan_(t.trichYeu || t.nhiemVu, 160)) + '</td><td ' + td + '>' +
+          esc_(t.nguoi || '—') + '</td><td ' + td + ' nowrap>' + esc_(t.ngayHt) + (t.treNgay ? ' <span style="color:#a02b20">(trễ ' + t.treNgay + ' ngày)</span>' : '') + '</td></tr>';
+      }).join('') + '</table>';
+  }
+  var nd = '<p style="margin:0 0 8px">Tổng hợp tình hình thực hiện nhiệm vụ đến ngày ' + esc_(g.homNay) + ':</p>' + tom +
+    muc('Quá hạn chưa hoàn thành', g.quaHan, '#a02b20') + muc('Đến hạn trong 7 ngày tới', g.trongTuan, '#7f520c') +
+    muc('Chưa phân công người tham mưu', g.chuaPhanCong) + xong;
+  return khungEmail_(cfg, 'Tổng hợp nhiệm vụ tuần — ' + cfg.tenDonVi, nd);
+}
+
+// Trigger thứ Hai gọi; chạy tay để gửi ngay (kể cả ngày khác).
+function guiBaoCaoTuan(e) {
+  var props = PropertiesService.getScriptProperties();
+  var cfg = docCauHinhNhacHan_();
+  var nhan = String(cfg.emailLanhDao || '').split(/[,;\s]+/).filter(laEmailHopLe_);
+  var loi = function (msg) { props.setProperty('WEEKLY_LAST_ERROR', msg); ghiNhatKy_('Tổng hợp tuần', 0, 0, msg); return {ok: false, version: SCRIPT_VERSION, error: msg}; };
+  if (!nhan.length) return loi('Chưa có "Email lãnh đạo nhận bản tổng hợp" hợp lệ trong sheet "Cấu hình nhắc hạn".');
+  if (MailApp.getRemainingDailyQuota() < nhan.length) return loi('Hết hạn mức gửi email hôm nay — chưa gửi tổng hợp tuần.');
+  var g;
+  try { g = gomBaoCaoTuan_(); } catch (err) { return loi(String(err && err.message || err)); }
+  var tieuDe = '[Tổng hợp tuần] ' + cfg.tenDonVi + ': ' + g.quaHan.length + ' quá hạn, ' + g.trongTuan.length + ' đến hạn trong tuần, ' + g.daXong.length + ' hoàn thành tuần qua';
+  try {
+    MailApp.sendEmail({to: nhan.join(','), subject: tieuDe, htmlBody: emailBaoCaoTuan_(cfg, g), name: 'Tổng hợp nhiệm vụ — ' + cfg.tenDonVi});
+  } catch (err2) { return loi('Gửi thất bại: ' + (err2 && err2.message || err2)); }
+  props.setProperty('WEEKLY_LAST_SENT', Utilities.formatDate(new Date(), CAU_HINH.MUI_GIO, 'dd/MM/yyyy HH:mm:ss'));
+  props.setProperty('WEEKLY_LAST_ERROR', '');
+  ghiNhatKy_('Tổng hợp tuần', 1, g.quaHan.length + g.trongTuan.length, 'Gửi tới ' + nhan.length + ' người nhận');
+  return {ok: true, version: SCRIPT_VERSION, sent: 1, quaHan: g.quaHan.length, trongTuan: g.trongTuan.length, chuaPhanCong: g.chuaPhanCong.length, daXong: g.daXong.length};
+}
+
+// CHẠY 1 LẦN: đặt lịch gửi tổng hợp tuần sáng thứ Hai, cùng giờ với email nhắc hạn.
+function caiDatBaoCaoTuan() {
+  taoSheetNhacHanNeuThieu_();
+  huyBaoCaoTuan();
+  var cfg = docCauHinhNhacHan_();
+  ScriptApp.newTrigger('guiBaoCaoTuan').timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(cfg.gioGui).inTimezone(CAU_HINH.MUI_GIO).create();
+  var msg = 'Đã đặt lịch gửi tổng hợp tuần lúc ' + cfg.gioGui + 'h sáng thứ Hai.' +
+    (String(cfg.emailLanhDao || '').split(/[,;\s]+/).filter(laEmailHopLe_).length ? '' : ' Lưu ý: chưa điền "Email lãnh đạo nhận bản tổng hợp".');
+  ghiNhatKy_('Cài đặt', 0, 0, msg);
+  Logger.log(msg);
+  return msg;
+}
+
+function huyBaoCaoTuan() {
+  var n = 0;
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'guiBaoCaoTuan') { ScriptApp.deleteTrigger(t); n++; }
+  });
+  return n;
 }
