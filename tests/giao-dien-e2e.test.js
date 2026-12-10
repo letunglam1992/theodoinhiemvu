@@ -92,7 +92,7 @@ test('Apps Script cũ hơn bản đi kèm: dashboard cảnh báo cập nhật', 
   await page.click('#ss-tab-connect');
   await page.click('#ss-ping');
   await page.locator('#ss-ping-result', {hasText: 'phiên bản 7'}).waitFor();
-  assert.match(await page.textContent('#ss-ping-result'), /dashboard đi kèm phiên bản 8/);
+  assert.match(await page.textContent('#ss-ping-result'), /dashboard đi kèm phiên bản 9/);
   await page.locator('#ss-outdated-banner:not([hidden])').waitFor();
   await ctx.close();
 });
@@ -234,5 +234,76 @@ test('hoàn thành hàng loạt: dòng không có số văn bản bắt buộc c
   const raw = await page.evaluate(() => JSON.parse(localStorage.getItem('task_dashboard_review_v2_tasks_raw')));
   assert.equal(raw.find(t => t.ma === '302').completion_proof, 'Đã báo cáo tại cuộc họp giao ban');
   assert.equal(raw.find(t => t.ma === '302').so_cv_hoan_thanh, null);
+  await ctx.close();
+});
+
+test('Phòng KHTC: giao người tham mưu và ghi lý do chậm cho nhiều việc một lần', {skip}, async () => {
+  const viec = ma => ({ma, tt: ma, so_hieu_vb: ma + '/UBND', nhiem_vu: 'Nhiệm vụ ' + ma, cq_chu_tri: 'Phòng KH-TC',
+    han_iso: '2026-11-20', nguoi_phu_trach: 'Chưa phân công', vai_tro_phong: 'Phòng chủ trì'});
+  const {ctx, page, loi} = await moTrang({tasks: [viec('401'), viec('402'), viec('403')]});
+  await page.evaluate(() => window.__abNavigate('khtc'));
+  const o = page.locator('#khtc-tbody .khtc-sel');
+  await o.nth(0).check(); await o.nth(1).check();
+  await page.click('#khtc-sel-assign');
+  assert.ok(await page.locator('#bf-list option[value="Kiên"]').count() >= 1);   // gợi ý từ danh sách thành viên phòng
+  await page.fill('#bf-val', '');
+  await page.click('#p2d-ok');
+  await page.locator('#p2-dialog-overlay .p2-err').waitFor();                       // bắt buộc chọn người
+  await page.fill('#bf-val', 'Kiên');
+  await page.click('#p2d-ok');
+  await page.waitForFunction(() => !document.querySelector('#p2-dialog-overlay.open'));
+  await page.check('#khtc-sel-all');
+  await page.click('#khtc-sel-delay');
+  await page.fill('#bf-val', 'Chờ số liệu các phòng, đơn vị');
+  await page.click('#p2d-ok');
+  await page.waitForFunction(() => !document.querySelector('#p2-dialog-overlay.open'));
+  const raw = await page.evaluate(() => JSON.parse(localStorage.getItem('task_dashboard_review_v2_tasks_raw')));
+  const by = Object.fromEntries(raw.map(t => [t.ma, t]));
+  assert.equal(by['401'].nguoi_phu_trach, 'Kiên'); assert.equal(by['402'].nguoi_phu_trach, 'Kiên');
+  assert.equal(by['403'].nguoi_phu_trach, 'Chưa phân công');
+  for (const m of ['401', '402', '403']) assert.equal(by[m].delay_reason, 'Chờ số liệu các phòng, đơn vị');
+  assert.deepEqual(loi, []);
+  await ctx.close();
+});
+
+test('Apps Script v9: kéo dữ liệu qua Web App bằng mã bí mật, không cần link CSV công bố', {skip}, async () => {
+  const H = ['STT', 'Số ký hiệu', 'Trích yếu', 'Loại văn bản', 'Cơ quan ban hành', 'Ngày tháng năm ban hành', 'Nội dung nhiệm vụ',
+    'Phòng, đơn vị chủ trì', 'Phòng, đơn vị phối hợp', 'Hạn hoàn thành', 'Số văn bản hoàn thành', 'Ngày tháng năm hoàn thành',
+    'Người tham mưu', 'Lý do chậm', 'Ghi chú'];
+  const goi = [];
+  const {ctx, page, loi} = await moTrang({webApp: req => {
+    goi.push(req);
+    if (req.action === 'read') return {ok: true, version: 9, sheetName: 'Danh sach', sheetId: 777, rows: [H,
+      ['1', '8632/UBND-THKT', 'Báo cáo tình hình', 'Công văn', 'UBND tỉnh', '01/11/2026', 'Báo cáo kết quả', 'Phòng KH-TC', '', '10/12/2026', '', '', 'Kiên', '', ''],
+      ['2', '2910/SKHCN', 'Góp ý dự thảo', 'Công văn', 'Sở KH&CN', '02/11/2026', 'Góp ý', 'Phòng KH-TC', '', '12/12/2026', '', '', 'Thư', '', '']]};
+    return {ok: true, version: 9, sheetName: 'Danh sach', dataRows: 2};
+  }});
+  await page.click('#btn-sheetsync');
+  await page.click('#ss-tab-connect');
+  assert.equal(await page.inputValue('#sheetsync-url'), '');   // không có link CSV công bố
+  await page.click('#sheetsync-test-now');          // thủ công: mở trình hướng dẫn ánh xạ để xem trước
+  await page.locator('#wiz-modal-overlay.open').waitFor();
+  const cfg = await page.evaluate(() => JSON.parse(localStorage.getItem('task_dashboard_review_v2_sheet_sync')));
+  assert.equal(cfg.dataGid, '777');                 // ghi nhớ trang tính để lần sau đọc đúng sheet
+  const read = goi.find(g => g.action === 'read');
+  assert.equal(read.secret, 'bi-mat-thu');
+  assert.equal(typeof read.nguoi, 'string');        // tên tự khai gửi kèm cho nhật ký thay đổi
+  assert.deepEqual(loi, []);
+  await ctx.close();
+});
+
+test('điện thoại: nhắc sao lưu không che hộp thoại đang mở', {skip}, async () => {
+  const viec = ma => ({ma, tt: ma, so_hieu_vb: ma + '/UBND', nhiem_vu: 'Nhiệm vụ ' + ma, cq_chu_tri: 'Phòng KH-TC',
+    han_iso: '2026-11-20', nguoi_phu_trach: 'Thư', vai_tro_phong: 'Phòng chủ trì'});
+  const {ctx, page} = await moTrang({viewport: {width: 375, height: 740}, tasks: [viec('501')]});
+  assert.equal(await page.locator('#backup-toast').isVisible(), true);
+  await page.evaluate(() => window.__abNavigate('khtc'));
+  await page.check('#khtc-sel-all');
+  await page.click('#khtc-sel-delay');
+  await page.locator('#p2-dialog-overlay.open').waitFor();
+  assert.equal(await page.locator('#backup-toast').isVisible(), false);
+  await page.click('#p2d-ok');                       // nút xác nhận bấm được, không bị che
+  await page.waitForFunction(() => !document.querySelector('#p2-dialog-overlay.open'));
+  assert.equal(await page.locator('#backup-toast').isVisible(), true);
   await ctx.close();
 });

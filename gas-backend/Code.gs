@@ -1,7 +1,7 @@
 /**
  * =====================================================================================
  *  MÃ GOOGLE APPS SCRIPT — ĐỒNG BỘ 2 CHIỀU DASHBOARD ⇄ GOOGLE SHEET + EMAIL NHẮC HẠN
- *  Phiên bản giao thức: 8  (dashboard kiểm tra qua nút "Kiểm tra kết nối")
+ *  Phiên bản giao thức: 9  (dashboard kiểm tra qua nút "Kiểm tra kết nối")
  * =====================================================================================
  *
  *  HƯỚNG DẪN CÀI ĐẶT (7 BƯỚC — làm 1 lần, trên chính Google Sheet đang nhập liệu)
@@ -42,6 +42,10 @@
  *     "Cấu hình nhắc hạn", rồi chạy "caiDatBaoCaoTuan" một lần. Gồm việc quá hạn, đến hạn trong tuần, chưa phân công
  *     và việc đã hoàn thành tuần trước. Gửi thử ngay: chạy "guiBaoCaoTuan"; dừng: chạy "huyBaoCaoTuan".
  *     Dashboard → Đồng bộ Google Sheet → "Sức khỏe hệ thống" cho biết các lịch tự động còn chạy hay không.
+ * 11. Từ v9 dashboard đọc dữ liệu qua Web App này (có mã bí mật), không cần link CSV "Công bố lên web".
+ *     Sau khi dashboard kéo dữ liệu được bằng Web App: Tệp → Chia sẻ → Công bố lên web → Dừng công bố.
+ *     Mọi lần sửa / thêm / xóa dòng từ dashboard được ghi vào tab ẩn "Nhat ky thay doi" (giá trị cũ → mới),
+ *     dùng để đối chiếu, khôi phục khi sửa hoặc xóa nhầm. Không sửa tay tab này.
  *
  *  LƯU Ý QUAN TRỌNG
  *  - KHÔNG xoá / đổi tên các cột tiêu đề của sheet dữ liệu (dòng 1). Mã tìm cột THEO TÊN tiêu đề nên vẫn đúng
@@ -75,7 +79,8 @@ var CAU_HINH = {
   ID_SHEET_KH281: '1GJDRd2jYhODy239vfDGwQR3pKPpCRIaHFGpyje_Y3gs', // Biểu riêng theo CV 6429; không thay tab nhiệm vụ hiện có
   TEN_SHEET_CAU_HINH_KHTC: 'Cau hinh quet KHTC',   // từ khóa giao phòng + danh sách thành viên (người dùng tự sửa)
   TEN_SHEET_THEO_DOI_KHTC: 'Theo doi phong KHTC',  // chỉ công thức, không nhập tay
-  TEN_SHEET_TINH_KHTC: 'KHTC tinh toan'            // sheet ẩn: bảng trung gian cho công thức tổng hợp
+  TEN_SHEET_TINH_KHTC: 'KHTC tinh toan',           // sheet ẩn: bảng trung gian cho công thức tổng hợp
+  TEN_SHEET_NHAT_KY_THAY_DOI: 'Nhat ky thay doi'    // sheet ẩn, tự tạo: mọi lần sửa / thêm / xóa dòng từ dashboard
 };
 // Giá trị mặc định khi sheet "Cấu hình nhắc hạn" chưa có / để trống ô
 var MAC_DINH_NHAC_HAN = {
@@ -84,7 +89,8 @@ var MAC_DINH_NHAC_HAN = {
 };
 // =====================================================================
 
-var SCRIPT_VERSION = 8; // v8: kiểm tra sức khỏe hệ thống (action health) + email tổng hợp tuần cho lãnh đạo
+var SCRIPT_VERSION = 9; // v9: đọc dữ liệu qua Web App có mã bí mật (action read) + nhật ký thay đổi phía máy chủ
+// v8: kiểm tra sức khỏe hệ thống (action health) + email tổng hợp tuần cho lãnh đạo
 // v7: cột tùy chọn "Vai trò phòng" + theo dõi nhiệm vụ Phòng KHTC theo thành viên
 
 // 15 cột của mẫu nhập liệu + cột tùy chọn P: field = tên trường dùng trong giao thức với dashboard.
@@ -268,7 +274,12 @@ function actionUpdate_(bang, items) {
         var moi = chuanHoa_(fields[f]);
         var goc = chuanHoa_(base[f]);
         if (hienTai === moi) { out.written.push(f); return; }             // đã giống — không cần ghi
-        if (hienTai === goc) { ghiO_(bang, vt.row, f, fields[f] == null ? '' : fields[f]); out.written.push(f); return; }
+        if (hienTai === goc) {
+          var cu = giaTri_(bang, vt.row, f);
+          ghiO_(bang, vt.row, f, fields[f] == null ? '' : fields[f]); out.written.push(f);
+          ghiThayDoi_('Sửa', vt.row, giaTri_(bang, vt.row, 'so_hieu_vb'), tenTruong_(f), cu, fields[f] == null ? '' : fields[f]);
+          return;
+        }
         out.conflicts.push({field: f, sheetValue: giaTri_(bang, vt.row, f), yourValue: fields[f]});
       });
       if (out.conflicts.length) out.status = 'partial';
@@ -297,6 +308,9 @@ function actionDelete_(bang, items) {
       if (changed.length) {
         out.status = 'conflict'; out.message = 'Dòng đã thay đổi trên Sheet (' + changed.join(', ') + '); chưa xoá.'; return out;
       }
+      var dongXoa = {};
+      TRUONG_GHI.forEach(function (f) { if (bang.map[f]) { var v = chuanHoa_(giaTri_(bang, vt.row, f)); if (v) dongXoa[tenTruong_(f)] = v; } });
+      ghiThayDoi_('Xóa dòng', vt.row, giaTri_(bang, vt.row, 'so_hieu_vb'), '(cả dòng)', JSON.stringify(dongXoa), '');
       bang.sheet.deleteRow(vt.row);
       bang.values.splice(vt.row - 1, 1);
       bang.lastDataRow = dongCuoiCoDuLieu_(bang);
@@ -348,6 +362,9 @@ function actionAppend_(bang, items) {
       }
       bang.lastDataRow = row;
       out.row = row;
+      var dongMoi = {};
+      TRUONG_GHI.forEach(function (k) { if (bang.map[k] && f[k] != null && String(f[k]) !== '') dongMoi[tenTruong_(k)] = String(f[k]); });
+      ghiThayDoi_('Thêm dòng', row, f.so_hieu_vb, '(cả dòng)', '', JSON.stringify(dongMoi));
     } catch (err) {
       out.status = 'error'; out.message = String(err && err.message || err);
     }
@@ -376,6 +393,9 @@ function doPost(e) {
   catch (err) { return traJson_({ok: false, version: SCRIPT_VERSION, error: 'busy', message: 'Sheet đang bận, thử lại sau.'}); }
   try {
     var action = req.action || 'ping';
+    NGUOI_THAO_TAC_ = String(req.nguoi || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    NHAT_KY_BUF_ = [];
+    if (action === 'read') return traJson_(actionRead_(req.gid));
     if (action === 'kh281Data') return traJson_(docChuyenDeKH281_());
     if (action === 'health') return traJson_(actionHealth_());
     if (action === 'testReminder' || action === 'reminderPreview') {
@@ -396,6 +416,7 @@ function doPost(e) {
       try { res.calendar = dongBoCalendar_(docBang_(bang.sheet)); }
       catch (calendarError) { res.calendar = {ok: false, error: String(calendarError && calendarError.message || calendarError)}; }
     }
+    ghiNhatKyThayDoi_(bang.sheet);
     SpreadsheetApp.flush();
     return traJson_(res);
   } catch (err) {
@@ -1457,6 +1478,7 @@ function actionHealth_() {
     weekly: {lastSentAt: props.getProperty('WEEKLY_LAST_SENT') || '', lastError: props.getProperty('WEEKLY_LAST_ERROR') || '',
       recipients: String(cfg.emailLanhDao || '').split(/[,;\s]+/).filter(laEmailHopLe_).length},
     log: nhatKyGanNhat_(8),
+    changes: thayDoiGanNhat_(10),
     serverTime: Utilities.formatDate(new Date(), CAU_HINH.MUI_GIO, 'dd/MM/yyyy HH:mm:ss')};
 }
 
@@ -1565,4 +1587,72 @@ function huyBaoCaoTuan() {
     if (t.getHandlerFunction() === 'guiBaoCaoTuan') { ScriptApp.deleteTrigger(t); n++; }
   });
   return n;
+}
+
+// =====================================================================================
+//  ĐỌC DỮ LIỆU QUA WEB APP (v9) — thay link CSV "Công bố lên web"; đã kiểm tra mã bí mật ở doPost
+// =====================================================================================
+// Trả nguyên bảng hiển thị (như bản CSV công bố): dòng tiêu đề + dữ liệu, mọi cột đang có.
+function actionRead_(gid) {
+  var sh = laySheetDuLieu_(gid);
+  var lr = sh.getLastRow(), lc = sh.getLastColumn();
+  var rows = lr && lc ? sh.getRange(1, 1, lr, lc).getDisplayValues() : [];
+  return {ok: true, version: SCRIPT_VERSION, sheetName: sh.getName(), sheetId: sh.getSheetId(), rows: rows};
+}
+
+// =====================================================================================
+//  NHẬT KÝ THAY ĐỔI PHÍA MÁY CHỦ (v9) — tab ẩn "Nhat ky thay doi"
+// =====================================================================================
+var NGUOI_THAO_TAC_ = '';   // "Tên của tôi" trên dashboard gửi kèm (tự khai, không phải xác thực)
+var NHAT_KY_BUF_ = [];
+var COT_NHAT_KY_THAY_DOI = ['Thời gian', 'Thao tác', 'Sheet', 'Dòng', 'Số ký hiệu', 'Trường', 'Giá trị cũ', 'Giá trị mới', 'Người thao tác (tự khai trên dashboard)'];
+
+function tenTruong_(field) {
+  var c = COT_DU_LIEU.filter(function (x) { return x.field === field; })[0];
+  return c ? c.ten : field;
+}
+// Ghi vào Sheet dạng văn bản: chặn chuỗi bắt đầu bằng = + - @ bị hiểu là công thức
+function vanBanAnToan_(v) {
+  var s = String(v == null ? '' : v);
+  if (s.length > 5000) s = s.slice(0, 4999) + '…';
+  return /^[=+\-@]/.test(s) ? "'" + s : s;
+}
+function ghiThayDoi_(thaoTac, dong, soKyHieu, truong, cu, moi) {
+  NHAT_KY_BUF_.push([thaoTac, dong, chuanHoa_(soKyHieu), truong, cu, moi]);
+}
+function laySheetNhatKyThayDoi_(taoMoi) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(CAU_HINH.TEN_SHEET_NHAT_KY_THAY_DOI);
+  if (!sh && taoMoi) {
+    sh = ss.insertSheet(CAU_HINH.TEN_SHEET_NHAT_KY_THAY_DOI);
+    sh.getRange(1, 1, 1, COT_NHAT_KY_THAY_DOI.length).setValues([COT_NHAT_KY_THAY_DOI]);
+    sh.setFrozenRows(1);
+    sh.hideSheet();
+  }
+  return sh;
+}
+// Ghi một lần cho cả lượt; lỗi ghi nhật ký không làm hỏng thao tác chính đã ghi xong.
+function ghiNhatKyThayDoi_(sheetDuLieu) {
+  if (!NHAT_KY_BUF_.length) return;
+  try {
+    var sh = laySheetNhatKyThayDoi_(true);
+    var luc = Utilities.formatDate(new Date(), CAU_HINH.MUI_GIO, 'dd/MM/yyyy HH:mm:ss');
+    var ten = sheetDuLieu ? sheetDuLieu.getName() : '';
+    var rows = NHAT_KY_BUF_.map(function (x) {
+      return [luc, x[0], ten, x[1], vanBanAnToan_(x[2]), x[3], vanBanAnToan_(x[4]), vanBanAnToan_(x[5]), vanBanAnToan_(NGUOI_THAO_TAC_)];
+    });
+    var r0 = Math.max(sh.getLastRow(), 1) + 1;
+    var rg = sh.getRange(r0, 1, rows.length, COT_NHAT_KY_THAY_DOI.length);
+    rg.setNumberFormat('@');
+    rg.setValues(rows);
+  } catch (e) { /* bỏ qua */ }
+  NHAT_KY_BUF_ = [];
+}
+function thayDoiGanNhat_(soDong) {
+  var sh = laySheetNhatKyThayDoi_(false);
+  if (!sh || sh.getLastRow() < 2) return [];
+  var n = Math.min(soDong, sh.getLastRow() - 1);
+  return sh.getRange(sh.getLastRow() - n + 1, 1, n, COT_NHAT_KY_THAY_DOI.length).getDisplayValues().reverse().map(function (r) {
+    return {thoiGian: r[0], thaoTac: r[1], dong: r[3], soKyHieu: r[4], truong: r[5], cu: r[6], moi: r[7], nguoi: r[8]};
+  });
 }

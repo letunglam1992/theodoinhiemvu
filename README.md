@@ -8,6 +8,7 @@ Dashboard đọc số phiên bản từ bản mã nhúng (`var SCRIPT_VERSION`) 
 
 | Phiên bản | Nội dung |
 |---|---|
+| 9 | Đọc dữ liệu qua Web App bằng mã bí mật (action `read`), không cần «Xuất bản lên web»; tab ẩn **«Nhat ky thay doi»** ghi giá trị cũ → mới mỗi lần sửa/thêm/xóa từ dashboard. |
 | 8 | Thẻ **Sức khỏe hệ thống** (action `health`: lịch tự động, hạn mức email, lỗi gần nhất, nhật ký); email **tổng hợp tuần** sáng thứ Hai (`caiDatBaoCaoTuan`). |
 | 7 | Cột P «Vai trò phòng», theo dõi nhiệm vụ Phòng KHTC theo thành viên. |
 | 6 | Đọc biểu chuyên đề KH 281 / CV 6429 có xác thực. |
@@ -21,6 +22,17 @@ Dashboard đọc số phiên bản từ bản mã nhúng (`var SCRIPT_VERSION`) 
 - **Đồng bộ Google Sheet → Sức khỏe hệ thống → Kiểm tra sức khỏe**: liệt kê 4 lịch tự động (nhắc hạn, báo văn bản mới, Calendar, tổng hợp tuần) với trạng thái đang chạy / chưa cài / trùng lịch và hàm cần chạy để sửa; hạn mức email còn lại; lần chạy và lỗi gần nhất; 8 dòng nhật ký mới nhất. Chỉ đọc, không gửi thư.
 - **Tổng hợp tuần**: điền «Email lãnh đạo nhận bản tổng hợp» trong tab «Cấu hình nhắc hạn», chạy `caiDatBaoCaoTuan` một lần. Sáng thứ Hai, cùng giờ nhắc hạn, gửi một email gồm: số việc đang thực hiện, quá hạn, đến hạn 7 ngày tới, chưa phân công (cột M trống hoặc «Chưa phân công»), đã hoàn thành trong 7 ngày qua (kèm số ngày trễ). Mỗi mục tối đa 40 dòng. Thiếu email hoặc hết hạn mức: không gửi, ghi lỗi vào nhật ký và thẻ Sức khỏe. Gửi ngay: `guiBaoCaoTuan`; dừng: `huyBaoCaoTuan`.
 - **Phòng KHTC → Đánh giá theo kỳ** (chỉ trên dashboard): chọn tháng/quý/năm này hoặc kỳ trước. Mỗi thành viên có: được giao (theo ngày ban hành), hoàn thành trong kỳ, đúng hạn, trễ hạn, tỷ lệ đúng hạn, số ngày trễ bình quân, quá hạn chưa xong tính đến cuối kỳ (hoặc hôm nay). Việc đã hoàn thành nhưng thiếu ngày hoàn thành không được tính.
+
+## Đọc dữ liệu không qua link công khai và nhật ký thay đổi (Apps Script v9)
+
+- Khi có URL Web App và mã bí mật, dashboard kéo dữ liệu bằng action `read` (giá trị hiển thị của cả trang tính, như bản CSV). Link CSV trở thành **không bắt buộc**; còn link thì chỉ dùng dự phòng khi Web App cũ hơn v9 hoặc mất kết nối Web App.
+- Sau khi «Kiểm tra kết nối» báo v9 và «Đồng bộ thử» chạy được: xóa link CSV trong thẻ Kết nối, rồi trên Google Sheet **Tệp → Chia sẻ → Xuất bản lên web → Ngừng xuất bản**. Trang tính được chọn theo `gid` trong link CSV cũ (dashboard ghi nhớ sau lần đọc đầu), nếu không thì theo `TEN_SHEET_DU_LIEU`, cuối cùng là trang đầu tiên.
+- Tab ẩn **«Nhat ky thay doi»** (tự tạo lần ghi đầu): Thời gian, Thao tác (Sửa / Thêm dòng / Xóa dòng), Sheet, Dòng, Số ký hiệu, Trường, Giá trị cũ, Giá trị mới, Người thao tác. Xóa dòng lưu toàn bộ nội dung dòng (JSON) để khôi phục tay. Ô xung đột không ghi Sheet thì không ghi nhật ký. Giá trị bắt đầu bằng `= + - @` được thêm dấu `'` để không thành công thức.
+- «Người thao tác» là **«Tên của tôi» tự khai** trên dashboard (Phòng KHTC → Thiết lập), không phải xác thực tài khoản. Thẻ Sức khỏe hệ thống hiện 10 thay đổi mới nhất.
+
+## Phòng KHTC: giao việc và lý do chậm hàng loạt
+
+- Thanh thao tác khi chọn nhiều việc ở trang Phòng KHTC có thêm **Giao cho…** (ghi cột M «Người tham mưu», gợi ý từ danh sách thành viên, bắt buộc nhập) và **Nhập lý do chậm** (ghi cùng một nội dung vào cột N; để trống để xóa). Thay đổi đi qua hàng đợi đồng bộ như sửa từng việc.
 
 ## Hoàn thành nhanh và gợi ý «Có thể đã xong» (Phòng KHTC)
 
