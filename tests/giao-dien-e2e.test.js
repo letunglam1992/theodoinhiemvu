@@ -269,13 +269,13 @@ test('Phòng KHTC: giao người tham mưu và ghi lý do chậm cho nhiều vi�
 test('Apps Script v9: kéo dữ liệu qua Web App bằng mã bí mật, không cần link CSV công bố', {skip}, async () => {
   const H = ['STT', 'Số ký hiệu', 'Trích yếu', 'Loại văn bản', 'Cơ quan ban hành', 'Ngày tháng năm ban hành', 'Nội dung nhiệm vụ',
     'Phòng, đơn vị chủ trì', 'Phòng, đơn vị phối hợp', 'Hạn hoàn thành', 'Số văn bản hoàn thành', 'Ngày tháng năm hoàn thành',
-    'Người tham mưu', 'Lý do chậm', 'Ghi chú'];
+    'Người tham mưu', 'Lý do chậm', 'Ghi chú', 'Vai trò phòng', 'Văn bản gốc'];
   const goi = [];
   const {ctx, page, loi} = await moTrang({webApp: req => {
     goi.push(req);
     if (req.action === 'read') return {ok: true, version: 9, sheetName: 'Danh sach', sheetId: 777, rows: [H,
-      ['1', '8632/UBND-THKT', 'Báo cáo tình hình', 'Công văn', 'UBND tỉnh', '01/11/2026', 'Báo cáo kết quả', 'Phòng KH-TC', '', '10/12/2026', '', '', 'Kiên', '', ''],
-      ['2', '2910/SKHCN', 'Góp ý dự thảo', 'Công văn', 'Sở KH&CN', '02/11/2026', 'Góp ý', 'Phòng KH-TC', '', '12/12/2026', '', '', 'Thư', '', '']]};
+      ['1', '8632/UBND-THKT', 'Báo cáo tình hình', 'Công văn', 'UBND tỉnh', '01/11/2026', 'Báo cáo kết quả', 'Phòng KH-TC', '', '10/12/2026', '', '', 'Kiên', '', '', 'Phòng chủ trì', 'https://drive.google.com/file/d/1abc/view?usp=drivesdk'],
+      ['2', '2910/SKHCN', 'Góp ý dự thảo', 'Công văn', 'Sở KH&CN', '02/11/2026', 'Góp ý', 'Phòng KH-TC', '', '12/12/2026', '', '', 'Thư', '', '', '', '']]};
     return {ok: true, version: 9, sheetName: 'Danh sach', dataRows: 2};
   }});
   await page.click('#btn-sheetsync');
@@ -285,6 +285,11 @@ test('Apps Script v9: kéo dữ liệu qua Web App bằng mã bí mật, không 
   await page.locator('#wiz-modal-overlay.open').waitFor();
   const cfg = await page.evaluate(() => JSON.parse(localStorage.getItem('task_dashboard_review_v2_sheet_sync')));
   assert.equal(cfg.dataGid, '777');                 // ghi nhớ trang tính để lần sau đọc đúng sheet
+  await page.click('#wiz-modal-confirm');           // cột Q «Văn bản gốc» tự ánh xạ, chỉ đọc
+  await page.waitForFunction(() => (JSON.parse(localStorage.getItem('task_dashboard_review_v2_tasks_raw') || '[]')).some(t => t.so_hieu_vb === '8632/UBND-THKT'));
+  const raw = await page.evaluate(() => JSON.parse(localStorage.getItem('task_dashboard_review_v2_tasks_raw')));
+  assert.equal(raw.find(t => t.so_hieu_vb === '8632/UBND-THKT').van_ban_goc, 'https://drive.google.com/file/d/1abc/view?usp=drivesdk');
+  assert.equal(raw.find(t => t.so_hieu_vb === '2910/SKHCN').van_ban_goc, null);
   const read = goi.find(g => g.action === 'read');
   assert.equal(read.secret, 'bi-mat-thu');
   assert.equal(typeof read.nguoi, 'string');        // tên tự khai gửi kèm cho nhật ký thay đổi
@@ -305,5 +310,47 @@ test('điện thoại: nhắc sao lưu không che hộp thoại đang mở', {sk
   await page.click('#p2d-ok');                       // nút xác nhận bấm được, không bị che
   await page.waitForFunction(() => !document.querySelector('#p2-dialog-overlay.open'));
   assert.equal(await page.locator('#backup-toast').isVisible(), true);
+  await ctx.close();
+});
+
+test('chi tiết nhiệm vụ: «Văn bản gốc» mở link Drive ở cột Q; chưa có link thì tìm PDF trong thư mục sao lưu', {skip}, async () => {
+  const viec = (ma, so, link) => ({ma, tt: ma, so_hieu_vb: so, ngay_ban_hanh: '03/11/2026', nhiem_vu: 'Nhiệm vụ ' + ma,
+    cq_chu_tri: 'Phòng KH-TC', han_iso: '2026-11-20', nguoi_phu_trach: 'Thư', vai_tro_phong: 'Phòng chủ trì', van_ban_goc: link || null});
+  const DRIVE = 'https://drive.google.com/file/d/1abcXYZ/view?usp=drivesdk';
+  const {ctx, page, loi} = await moTrang({tasks: [viec('601', '2107/TB-SNNMT'), viec('602', '325/TTr-SCT', DRIVE)]});
+  // Thư mục giả lập: _sao-luu\Thông báo\*.pdf; ghi lại các lần window.open
+  await page.evaluate(() => {
+    const tep = ten => ({kind: 'file', name: ten, getFile: async () => new File(['%PDF-1.4 ' + ten], ten, {type: 'application/pdf'})});
+    const thuMuc = (name, con) => ({kind: 'directory', name, async *entries() { for (const c of con) yield [c.name, c]; },
+      queryPermission: async () => 'granted', requestPermission: async () => 'granted'});
+    const goc = thuMuc('_sao-luu', [thuMuc('Thông báo', [tep('2107-TB-SNNMT_03112026.pdf'), tep('2108-TB-SNNMT_03112026.pdf')])]);
+    window.__chon = 0;
+    window.showDirectoryPicker = async () => { window.__chon++; return goc; };
+    window.__mo = [];
+    window.open = (url) => { window.__mo.push(url); return {}; };
+  });
+  const moChiTiet = async ma => {
+    await page.evaluate(() => window.__abNavigate('tasks'));
+    await page.click(`#data-table tbody tr[data-ma="${ma}"]`);
+    await page.locator('#modal-overlay.open').waitFor();
+  };
+  // Có link Drive: mở thẳng link
+  await moChiTiet('602');
+  await page.click('#m-vbgoc');
+  assert.deepEqual(await page.evaluate(() => window.__mo), [DRIVE]);
+  assert.equal(await page.evaluate(() => window.__chon), 0);
+  await page.click('#modal-close');
+  // Chưa có link: tìm theo số ký hiệu + ngày ban hành trong thư mục
+  await moChiTiet('601');
+  await page.click('#m-vbgoc');
+  await page.waitForFunction(() => window.__mo.length === 2);
+  const noiDung = await page.evaluate(async () => (await fetch(window.__mo[1])).text());
+  assert.equal(noiDung, '%PDF-1.4 2107-TB-SNNMT_03112026.pdf');
+  // Không có tệp: báo tên tệp dự kiến; thư mục chỉ chọn một lần
+  await page.fill('#m-sohieu', '9999/TB-SNNMT');
+  await page.click('#m-vbgoc');
+  await page.locator('#app-toast', {hasText: '9999-TB-SNNMT_03112026.pdf'}).waitFor();
+  assert.equal(await page.evaluate(() => window.__chon), 1);
+  assert.deepEqual(loi, []);
   await ctx.close();
 });

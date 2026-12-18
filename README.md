@@ -30,6 +30,13 @@ Dashboard đọc số phiên bản từ bản mã nhúng (`var SCRIPT_VERSION`) 
 - Tab ẩn **«Nhat ky thay doi»** (tự tạo lần ghi đầu): Thời gian, Thao tác (Sửa / Thêm dòng / Xóa dòng), Sheet, Dòng, Số ký hiệu, Trường, Giá trị cũ, Giá trị mới, Người thao tác. Xóa dòng lưu toàn bộ nội dung dòng (JSON) để khôi phục tay. Ô xung đột không ghi Sheet thì không ghi nhật ký. Giá trị bắt đầu bằng `= + - @` được thêm dấu `'` để không thành công thức.
 - «Người thao tác» là **«Tên của tôi» tự khai** trên dashboard (Phòng KHTC → Thiết lập), không phải xác thực tài khoản. Thẻ Sức khỏe hệ thống hiện 10 thay đổi mới nhất.
 
+## Mở văn bản gốc (PDF)
+
+- Nút **Văn bản gốc** cạnh ô Số ký hiệu trong chi tiết nhiệm vụ.
+- Có link ở cột Q «Văn bản gốc» (link Google Drive do ứng dụng Đồng bộ Nhiệm vụ iOffice ghi): mở link, dùng được cả trên điện thoại. Dashboard chỉ đọc cột Q, không ghi ngược. Ánh xạ cột đã lưu từ trước tự bổ sung cột này theo tên «Văn bản gốc».
+- Chưa có link: tìm tệp trong thư mục sao lưu của phần mềm quét trên máy (VD `H:\Van ban den\_sao-luu`, kể cả thư mục con theo loại văn bản), tên tệp dạng `<số ký hiệu, “/” thành “-”>_<ddmmyyyy ngày ban hành>.pdf`, không phân biệt hoa thường. Lần đầu trình duyệt hỏi chọn thư mục; lần sau chỉ hỏi cho phép xem. Chỉ Chrome/Edge trên máy tính; tệp không tải lên đâu.
+- Khớp cả số ký hiệu và ngày ban hành thì mở ngay. Chỉ khớp số (khác năm, thiếu ngày) hoặc có nhiều tệp: hiện danh sách để chọn. Không có: báo tên tệp dự kiến, cho chọn thư mục khác.
+
 ## Phòng KHTC: giao việc và lý do chậm hàng loạt
 
 - Thanh thao tác khi chọn nhiều việc ở trang Phòng KHTC có thêm **Giao cho…** (ghi cột M «Người tham mưu», gợi ý từ danh sách thành viên, bắt buộc nhập) và **Nhập lý do chậm** (ghi cùng một nội dung vào cột N; để trống để xóa). Thay đổi đi qua hàng đợi đồng bộ như sửa từng việc.

@@ -550,6 +550,11 @@ footer.dash-footer kbd{margin:0 2px;}
 .modal-overlay.open{opacity:1;visibility:visible;pointer-events:auto;transition:opacity var(--dur-base) var(--ease-out),visibility 0s;}
 /* Nhắc sao lưu không che hộp thoại đang mở */
 body:has(.modal-overlay.open) #backup-toast{display:none}
+.vbgoc-row{display:flex;gap:6px;align-items:stretch}
+.vbgoc-row input{flex:1;min-width:0}
+.vbgoc-row .btn-custom-filter{flex:none;white-space:nowrap}
+.vbgoc-list{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.vbgoc-list label{display:flex;gap:8px;align-items:flex-start;font-size:13px;word-break:break-all}
 .modal-box{
   background:var(--card);border-radius:var(--r-lg);max-width:640px;width:100%;
   box-shadow:var(--shadow-3);border:1px solid var(--border);
@@ -2250,7 +2255,7 @@ body{background:var(--bg)}
           </select>
         </div>
         <div class="mfield"><div class="mlabel">Cơ quan ban hành</div><input type="text" id="m-cqgiao" placeholder="VD: Đảng uỷ"></div>
-        <div class="mfield"><div class="mlabel">Số ký hiệu</div><input type="text" id="m-sohieu" placeholder="VD: 123-CV/ĐU"></div>
+        <div class="mfield"><div class="mlabel">Số ký hiệu</div><div class="vbgoc-row"><input type="text" id="m-sohieu" placeholder="VD: 123-CV/ĐU"><button type="button" class="btn-custom-filter" id="m-vbgoc" hidden title="Mở tệp PDF văn bản gốc trong thư mục sao lưu của phần mềm quét (chọn thư mục lần đầu)"><svg class="ic"><use href="#i-file-text"/></svg>Văn bản gốc</button></div></div>
         <div class="mfield"><div class="mlabel">Ngày tháng năm ban hành</div><input type="text" id="m-ngaybh" placeholder="dd/mm/yyyy"></div>
         <div class="mfield"><label class="mlabel" for="m-han-date">Hạn hoàn thành</label><input type="date" id="m-han-date"><label class="no-deadline-choice"><input type="checkbox" id="m-unknown-deadline"> Chưa xác định hạn (cần xác minh)</label><label class="no-deadline-choice"><input type="checkbox" id="m-no-deadline"> Không yêu cầu thời hạn (đã xác nhận)</label></div>
         <div class="mfield"><div class="mlabel">Người tham mưu</div><input type="text" id="m-assignee" placeholder="VD: Nguyễn Văn A" list="khtc-member-list"><datalist id="khtc-member-list"></datalist></div>
@@ -3765,6 +3770,52 @@ const KHTC = (function(){
   return {VAI_TRO, VAI_TRO_CU, UNASSIGNED, OTHER, DEFAULT_CONFIG, norm, vaiTroPhong, resolveMember, isMine, bucket, memberStats, parseMembers, formatMembers, sanitizeConfig, mergeContacts, periodRange, periodStats, CUM_DA_XONG, goiYDaXong};
 })();
 </script>
+<script id="vbgoc-core">
+// Văn bản gốc (PDF) do phần mềm quét lưu trên máy: <thư mục>\<loại VB>\<số ký hiệu, “/” → “-”>_<ddmmyyyy>.pdf
+// Hàm thuần — kiểm thử ở tests/vb-goc.test.js
+const VBGOC = (function(){
+  // Chuẩn hóa số ký hiệu / tên tệp để so khớp: NFC, chữ thường, ký tự cấm trong tên tệp và khoảng trắng → “-”
+  function khoaSo(s){
+    return String(s || '').normalize('NFC').toLowerCase().trim()
+      .replace(/[\/\\:*?"<>|\s]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+  }
+  // dd/mm/yyyy hoặc yyyy-mm-dd → ddmmyyyy
+  function khoaNgay(s){
+    const t = String(s || '').trim();
+    let m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if(m) return m[1].padStart(2, '0') + m[2].padStart(2, '0') + m[3];
+    m = t.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? m[3] + m[2] + m[1] : '';
+  }
+  // Tách tên tệp: “2093-TB-SNNMT_30102026.pdf” → {so:'2093-tb-snnmt', ngay:'30102026'}; không phải PDF → null
+  function tachTenTep(ten){
+    const m = String(ten || '').normalize('NFC').match(/^(.*)\.pdf$/i);
+    if(!m) return null;
+    const d = m[1].match(/^(.*)_(\d{8})$/);
+    return d ? {so: khoaSo(d[1]), ngay: d[2]} : {so: khoaSo(m[1]), ngay: ''};
+  }
+  // Tìm trong danh mục [{ten, duongDan, ...}] theo số ký hiệu + ngày ban hành.
+  // Trả {dung:[...] khớp cả ngày, gan:[...] chỉ khớp số (khác/thiếu ngày)}
+  function tim(dsTep, so, ngay){
+    const k = khoaSo(so), n = khoaNgay(ngay);
+    const dung = [], gan = [];
+    if(!k) return {dung, gan};
+    for(const f of dsTep){
+      const p = tachTenTep(f.ten);
+      if(!p || p.so !== k) continue;
+      (n && p.ngay === n ? dung : gan).push(f);
+    }
+    return {dung, gan};
+  }
+  // Tên tệp dự kiến (hiển thị khi không tìm thấy)
+  function tenDuKien(so, ngay){
+    const k = String(so || '').trim().replace(/[\/\\:*?"<>|]+/g, '-').replace(/\s+/g, '');
+    const n = khoaNgay(ngay);
+    return k ? k + (n ? '_' + n : '') + '.pdf' : '';
+  }
+  return {khoaSo, khoaNgay, tachTenTep, tim, tenDuKien};
+})();
+</script>
 <script>
 (function(){
 "use strict";
@@ -4761,6 +4812,7 @@ function openModal(ma){
   document.getElementById('m-recurring').checked = !!t.recurring;
   document.getElementById('m-recurperiod').value = t.recurring_period || 'month';
   document.getElementById('modal-delete').style.display = 'inline-flex';
+  VbGoc.capNhatNut();
   document.getElementById('modal-save').textContent = 'Lưu thay đổi';
   document.getElementById('save-flash').classList.remove('show');
   modalProofAuto = null;
@@ -4823,6 +4875,7 @@ document.getElementById('m-recurring').addEventListener('change', updateModalCon
 
 function openCreateModal(){
   modalMode = 'create';
+  document.getElementById('m-vbgoc').hidden = true;
   currentModalMa = null;
   populateUnitDatalist();
   populateStatusSelect();
@@ -5608,6 +5661,114 @@ const Dialog = (function(){
     if(e.key === 'Enter' && !e.isComposing && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox'){ e.preventDefault(); confirm(); }
   });
   return {open, close, error, isOpen: ()=>!!cur};
+})();
+
+// ---------------------------------------------------------------
+// Mở văn bản gốc (PDF) trong thư mục sao lưu của phần mềm quét — File System Access API (Chrome/Edge máy tính).
+// Thư mục chỉ đọc trên máy người dùng, không tải tệp lên đâu; quyền thư mục lưu trong IndexedDB của trình duyệt.
+// ---------------------------------------------------------------
+const VbGoc = (function(){
+  const HO_TRO = typeof window.showDirectoryPicker === 'function';
+  const DB = 'dhnv-vbgoc', STORE = 'kv', KEY = 'thuMuc';
+  let thuMuc = null, danhMuc = null;      // danhMuc: [{ten, duongDan, handle}]
+  function idb(mode, fn){
+    return new Promise((res, rej)=>{
+      const rq = indexedDB.open(DB, 1);
+      rq.onupgradeneeded = ()=>rq.result.createObjectStore(STORE);
+      rq.onerror = ()=>rej(rq.error);
+      rq.onsuccess = ()=>{
+        let tx, r;
+        try{ tx = rq.result.transaction(STORE, mode); r = fn(tx.objectStore(STORE)); }
+        catch(e){ rq.result.close(); rej(e); return; }
+        tx.oncomplete = ()=>{ rq.result.close(); res(r && 'result' in r ? r.result : undefined); };
+        tx.onerror = ()=>rej(tx.error);
+      };
+    });
+  }
+  async function layThuMucDaLuu(){
+    if(thuMuc) return thuMuc;
+    try{ thuMuc = await idb('readonly', st=>st.get(KEY)) || null; }catch(e){ thuMuc = null; }
+    return thuMuc;
+  }
+  async function chonThuMuc(){
+    const h = await window.showDirectoryPicker({id:'vb-goc', mode:'read'});
+    thuMuc = h; danhMuc = null;
+    try{ await idb('readwrite', st=>st.put(h, KEY)); }catch(e){}
+    return h;
+  }
+  async function coQuyen(h){
+    const o = {mode:'read'};
+    if(await h.queryPermission(o) === 'granted') return true;
+    return await h.requestPermission(o) === 'granted';
+  }
+  async function quet(h, tienTo, ds, sau){
+    for await (const [ten, con] of h.entries()){
+      const dd = tienTo + '\\' + ten;
+      if(con.kind === 'directory'){ if(sau < 4) await quet(con, dd, ds, sau + 1); }
+      else if(/\.pdf$/i.test(ten)) ds.push({ten, duongDan:dd, handle:con});
+    }
+    return ds;
+  }
+  async function moTep(f){
+    const file = await f.handle.getFile();
+    const url = URL.createObjectURL(new Blob([file], {type:'application/pdf'}));
+    setTimeout(()=>URL.revokeObjectURL(url), 10 * 60 * 1000);
+    // Sau khi chọn thư mục/cấp quyền, trình duyệt có thể chặn cửa sổ mới: mời bấm thêm một lần
+    if(!window.open(url, '_blank')) Toast.show(`Đã tìm thấy ${f.ten}.`, {icon:'file-text', duration:12000, action:{label:'Mở tệp', icon:'file-text', run:()=>window.open(url, '_blank')}});
+  }
+  function chonTrongDanhSach(ds, so, canhBao){
+    Dialog.open({title:'Chọn văn bản gốc', icon:'file-text', confirmLabel:'Mở tệp đã chọn',
+      body:`<p style="margin:0;font-size:13px">${escH(canhBao)}</p><div class="vbgoc-list">${ds.map((f, i)=>
+        `<label><input type="radio" name="vbgoc-chon" value="${i}"${i === 0 ? ' checked' : ''}><span>${escH(f.duongDan)}</span></label>`).join('')}</div>`,
+      onConfirm(b){
+        const i = +((b.querySelector('input[name=vbgoc-chon]:checked') || {}).value || 0);
+        moTep(ds[i]).catch(e=>Toast.show('Không mở được tệp: ' + e.message, {tone:'error'}));
+      }});
+  }
+  async function mo(so, ngay){
+    if(!HO_TRO){ Toast.show('Trình duyệt này không đọc được thư mục trên máy. Dùng Chrome hoặc Edge trên máy tính.', {tone:'warn', icon:'info', duration:8000}); return; }
+    if(!String(so || '').trim()){ Toast.show('Nhiệm vụ chưa có số ký hiệu văn bản để tìm tệp gốc.', {tone:'warn', icon:'info'}); return; }
+    let h = await layThuMucDaLuu();
+    try{
+      if(!h){
+        Toast.show('Chọn thư mục sao lưu của phần mềm quét (VD: H:\\Van ban den\\_sao-luu). Chỉ cần chọn một lần.', {icon:'info', duration:7000});
+        h = await chonThuMuc();
+      }
+      if(!await coQuyen(h)){ Toast.show('Chưa được cấp quyền xem thư mục văn bản gốc.', {tone:'warn'}); return; }
+    }catch(e){
+      if(e && e.name === 'AbortError') return;          // người dùng bấm Hủy
+      Toast.show('Không mở được thư mục: ' + (e.message || e), {tone:'error'}); return;
+    }
+    let lan = 0, kq;
+    while(true){
+      if(!danhMuc) danhMuc = await quet(h, h.name, [], 0);
+      kq = VBGOC.tim(danhMuc, so, ngay);
+      if(kq.dung.length || kq.gan.length || lan++) break;
+      danhMuc = null;                                   // có thể vừa có tệp mới: quét lại một lần
+    }
+    if(kq.dung.length === 1) return moTep(kq.dung[0]).catch(e=>Toast.show('Không mở được tệp: ' + e.message, {tone:'error'}));
+    if(kq.dung.length > 1) return chonTrongDanhSach(kq.dung, so, `Có ${kq.dung.length} tệp trùng số ký hiệu và ngày ban hành:`);
+    if(kq.gan.length) return chonTrongDanhSach(kq.gan, so, `Không có tệp khớp đúng ngày ban hành ${ngay || '(chưa nhập)'}. Các tệp cùng số ký hiệu — kiểm tra ngày trên tên tệp trước khi chọn:`);
+    Toast.show(`Không tìm thấy “${VBGOC.tenDuKien(so, ngay)}” trong thư mục “${h.name}”.`, {tone:'warn', icon:'file-text', duration:10000,
+      action:{label:'Chọn thư mục khác', icon:'settings', run:()=>chonThuMuc().then(()=>mo(so, ngay)).catch(()=>{})}});
+  }
+  // Link https đầu tiên trong ô «Văn bản gốc» (cột Q)
+  function linkCua(t){ const m = String(t && t.van_ban_goc || '').match(/https:\/\/[^\s"'<>|]+/); return m ? m[0] : ''; }
+  function nhiemVuDangMo(){ return (typeof currentModalMa !== 'undefined' && currentModalMa != null) ? TASKS_RAW.find(x=>x.ma === currentModalMa) : null; }
+  function capNhatNut(){
+    const b = document.getElementById('m-vbgoc'); if(!b) return;
+    const link = linkCua(nhiemVuDangMo());
+    b.hidden = !link && !HO_TRO;
+    b.title = link ? 'Mở tệp PDF văn bản gốc (link Google Drive ở cột «Văn bản gốc»)'
+      : 'Chưa có link ở cột «Văn bản gốc» — tìm tệp PDF trong thư mục sao lưu của phần mềm quét trên máy này';
+  }
+  document.getElementById('m-vbgoc').addEventListener('click', ()=>{
+    const link = linkCua(nhiemVuDangMo());
+    if(link){ window.open(link, '_blank', 'noopener'); return; }
+    mo(document.getElementById('m-sohieu').value, document.getElementById('m-ngaybh').value)
+      .catch(e=>Toast.show('Lỗi mở văn bản gốc: ' + (e.message || e), {tone:'error'}));
+  });
+  return {mo, chonThuMuc, capNhatNut, linkCua, hoTro:HO_TRO};
 })();
 
 // ---------------------------------------------------------------
@@ -7831,6 +7992,9 @@ const WIZ_FIELDS = [
    synonyms:['ghi chu']},
   {key:'vai_tro_phong', label:'Vai trò phòng', required:false, type:'text',
    synonyms:['vai tro phong','vai tro cua phong']},
+  // Cột Q do ứng dụng Đồng bộ Nhiệm vụ iOffice ghi link Google Drive tệp PDF — dashboard chỉ đọc, không ghi ngược
+  {key:'van_ban_goc', label:'Văn bản gốc (link)', required:false, type:'text',
+   synonyms:['van ban goc','tep van ban goc','file van ban goc']},
 ];
 
 function colLetter(idx){
@@ -8030,6 +8194,7 @@ function wizBuildTaskFromRow(row, mapping, idx, rawRowIdx){
     nguoi_phu_trach: cleanStr(get('nguoi_phu_trach')) || null,
     delay_reason: cleanStr(get('delay_reason')) || null,
     vai_tro_phong: cleanStr(get('vai_tro_phong')) || null,
+    van_ban_goc: cleanStr(get('van_ban_goc')) || null,
   };
 }
 function wizBuildAllTasks(rows, dataStartIdx, mapping){
@@ -8473,7 +8638,12 @@ async function runSheetSync(silent){
     const cols = wizGetColumns(sheet.rows, sheet.headerRowIdx, sheet.dataStartIdx);
     const signature = wizComputeSignature(cols);
     const profiles = lsGet(LS_KEYS.mappingProfiles, {});
-    const savedProfile = profiles[signature];
+    const savedProfile = profiles[signature] && Object.assign({}, profiles[signature]);
+    // Ánh xạ đã lưu trước khi dashboard đọc cột «Văn bản gốc»: tự bổ sung theo tên cột
+    if(savedProfile && savedProfile.mapping && savedProfile.mapping.van_ban_goc == null){
+      const c = cols.find(c=>normVN(c.label || '') === 'van ban goc');
+      if(c && !Object.values(savedProfile.mapping).includes(c.idx)) savedProfile.mapping = Object.assign({}, savedProfile.mapping, {van_ban_goc:c.idx});
+    }
 
     if(savedProfile && silent){
       const res = wizApplyImport(sheet.rows, sheet.dataStartIdx, savedProfile.mapping, signature, 'Google Sheet (đồng bộ tự động)', {fromSheet:true});
@@ -8731,7 +8901,7 @@ function syncMergeImport(incoming){
     if(!L){ S.ma = newMa(); S.sync_base = syncSnapshot(S); out.push(S); info.added++; return; }
     used.add(L.ma);
     const B = L.sync_base || syncSnapshot(L);
-    const M = Object.assign({}, L, {tt:S.tt, sync_row:S.sync_row, dung_han:S.dung_han, qua_han_flag:S.qua_han_flag, kq_a:S.kq_a, kq_b:S.kq_b});
+    const M = Object.assign({}, L, {tt:S.tt, sync_row:S.sync_row, dung_han:S.dung_han, qua_han_flag:S.qua_han_flag, kq_a:S.kq_a, kq_b:S.kq_b, van_ban_goc:S.van_ban_goc || null});
     delete M.sync_local_only;
     const base = {};
     let pend = false;
