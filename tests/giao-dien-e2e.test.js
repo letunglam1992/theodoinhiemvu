@@ -343,9 +343,17 @@ test('chi tiết nhiệm vụ: «Văn bản gốc» mở link Drive ở cột Q;
   // Chưa có link: tìm theo số ký hiệu + ngày ban hành trong thư mục
   await moChiTiet('601');
   await page.click('#m-vbgoc');
-  await page.waitForFunction(() => window.__mo.length === 2);
-  const noiDung = await page.evaluate(async () => (await fetch(window.__mo[1])).text());
+  // Xem ngay trong dashboard, không mở cửa sổ bật lên
+  await page.locator('#vbgoc-overlay.open').waitFor();
+  assert.equal(await page.evaluate(() => window.__mo.length), 1);
+  assert.equal(await page.textContent('#vbgoc-ten'), '2107-TB-SNNMT_03112026.pdf');
+  assert.equal(await page.getAttribute('#vbgoc-tai', 'download'), '2107-TB-SNNMT_03112026.pdf');
+  const noiDung = await page.evaluate(async () => (await fetch(document.getElementById('vbgoc-frame').src)).text());
   assert.equal(noiDung, '%PDF-1.4 2107-TB-SNNMT_03112026.pdf');
+  assert.equal(await page.getAttribute('#vbgoc-tab', 'href'), await page.getAttribute('#vbgoc-frame', 'src'));
+  await page.keyboard.press('Escape');               // Esc đóng khung xem, chi tiết nhiệm vụ vẫn mở
+  await page.locator('#vbgoc-overlay.open').waitFor({state: 'detached'});
+  assert.equal(await page.locator('#modal-overlay.open').count(), 1);
   // Không có tệp: báo tên tệp dự kiến; thư mục chỉ chọn một lần
   await page.fill('#m-sohieu', '9999/TB-SNNMT');
   await page.click('#m-vbgoc');

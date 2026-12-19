@@ -553,6 +553,12 @@ body:has(.modal-overlay.open) #backup-toast{display:none}
 .vbgoc-row{display:flex;gap:6px;align-items:stretch}
 .vbgoc-row input{flex:1;min-width:0}
 .vbgoc-row .btn-custom-filter{flex:none;white-space:nowrap}
+.vbgoc-box{max-width:1100px;height:calc(100vh - 2*var(--sp-10));display:flex;flex-direction:column}
+.vbgoc-box .modal-head{align-items:center}
+.vbgoc-box .modal-head h3{margin:0;min-width:0;word-break:break-all}
+.vbgoc-act{display:flex;gap:6px;align-items:center;flex:none}
+.vbgoc-act a{text-decoration:none}
+#vbgoc-frame{flex:1;width:100%;border:0;border-radius:0 0 var(--r-lg) var(--r-lg);background:var(--surface-hover)}
 .vbgoc-list{display:flex;flex-direction:column;gap:6px;margin-top:8px}
 .vbgoc-list label{display:flex;gap:8px;align-items:flex-start;font-size:13px;word-break:break-all}
 .modal-box{
@@ -2767,6 +2773,19 @@ body{background:var(--bg)}
 </div>
 
 <!-- GIAI ĐOẠN 2: HỘP THOẠI CHUNG (xác nhận hoàn thành, hàng loạt, chế độ xem) -->
+<div class="modal-overlay" id="vbgoc-overlay">
+  <div class="modal-box vbgoc-box" role="dialog" aria-modal="true" aria-labelledby="vbgoc-title" tabindex="-1">
+    <div class="modal-head">
+      <h3 id="vbgoc-title"><svg class="ic"><use href="#i-file-text"/></svg><span id="vbgoc-ten">Văn bản gốc</span></h3>
+      <div class="vbgoc-act">
+        <a class="small-export-btn" id="vbgoc-tab" href="#" target="_blank" rel="noopener">Mở tab mới</a>
+        <a class="small-export-btn" id="vbgoc-tai" href="#" download>Tải về</a>
+        <button class="modal-close" id="vbgoc-close" aria-label="Đóng" title="Đóng (Esc)"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+    </div>
+    <iframe id="vbgoc-frame" title="Văn bản gốc (PDF)"></iframe>
+  </div>
+</div>
 <div class="modal-overlay" id="p2-dialog-overlay">
   <div class="modal-box small" role="dialog" aria-modal="true" aria-labelledby="p2d-title" tabindex="-1">
     <div class="modal-head">
@@ -5709,13 +5728,28 @@ const VbGoc = (function(){
     }
     return ds;
   }
+  // Xem ngay trong dashboard (không mở cửa sổ mới: trình duyệt hay chặn cửa sổ bật lên sau khi quét thư mục,
+  // một số trình duyệt như Cốc Cốc mở tab trống với tệp blob). «Mở tab mới», «Tải về» là liên kết người dùng bấm trực tiếp.
+  let urlDangXem = null;
+  const ov = document.getElementById('vbgoc-overlay'), khung = document.getElementById('vbgoc-frame');
+  function dongXem(){
+    ov.classList.remove('open');
+    khung.removeAttribute('src');
+    if(urlDangXem){ const u = urlDangXem; urlDangXem = null; setTimeout(()=>URL.revokeObjectURL(u), 60 * 1000); }
+  }
   async function moTep(f){
     const file = await f.handle.getFile();
-    const url = URL.createObjectURL(new Blob([file], {type:'application/pdf'}));
-    setTimeout(()=>URL.revokeObjectURL(url), 10 * 60 * 1000);
-    // Sau khi chọn thư mục/cấp quyền, trình duyệt có thể chặn cửa sổ mới: mời bấm thêm một lần
-    if(!window.open(url, '_blank')) Toast.show(`Đã tìm thấy ${f.ten}.`, {icon:'file-text', duration:12000, action:{label:'Mở tệp', icon:'file-text', run:()=>window.open(url, '_blank')}});
+    if(urlDangXem) URL.revokeObjectURL(urlDangXem);
+    urlDangXem = URL.createObjectURL(new Blob([file], {type:'application/pdf'}));
+    document.getElementById('vbgoc-ten').textContent = f.ten;
+    document.getElementById('vbgoc-title').title = f.duongDan;
+    document.getElementById('vbgoc-tab').href = urlDangXem;
+    const tai = document.getElementById('vbgoc-tai'); tai.href = urlDangXem; tai.download = f.ten;
+    khung.src = urlDangXem;
+    ov.classList.add('open');
   }
+  document.getElementById('vbgoc-close').addEventListener('click', dongXem);
+  bindOverlayOutsideClose('vbgoc-overlay', dongXem);
   function chonTrongDanhSach(ds, so, canhBao){
     Dialog.open({title:'Chọn văn bản gốc', icon:'file-text', confirmLabel:'Mở tệp đã chọn',
       body:`<p style="margin:0;font-size:13px">${escH(canhBao)}</p><div class="vbgoc-list">${ds.map((f, i)=>
