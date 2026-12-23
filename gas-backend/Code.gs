@@ -1,7 +1,7 @@
 /**
  * =====================================================================================
  *  MÃ GOOGLE APPS SCRIPT — ĐỒNG BỘ 2 CHIỀU DASHBOARD ⇄ GOOGLE SHEET + EMAIL NHẮC HẠN
- *  Phiên bản giao thức: 9  (dashboard kiểm tra qua nút "Kiểm tra kết nối")
+ *  Phiên bản giao thức: 10 (dashboard kiểm tra qua nút "Kiểm tra kết nối")
  * =====================================================================================
  *
  *  HƯỚNG DẪN CÀI ĐẶT (7 BƯỚC — làm 1 lần, trên chính Google Sheet đang nhập liệu)
@@ -46,6 +46,9 @@
  *     Sau khi dashboard kéo dữ liệu được bằng Web App: Tệp → Chia sẻ → Công bố lên web → Dừng công bố.
  *     Mọi lần sửa / thêm / xóa dòng từ dashboard được ghi vào tab ẩn "Nhat ky thay doi" (giá trị cũ → mới),
  *     dùng để đối chiếu, khôi phục khi sửa hoặc xóa nhầm. Không sửa tay tab này.
+ * 12. Từ v10: email nhắc hạn, báo văn bản mới, báo người được giao và tổng hợp tuần kèm link cột Q «Văn bản gốc»
+ *     (link Google Drive do ứng dụng Đồng bộ Nhiệm vụ iOffice ghi). Dòng xóa nhầm từ dashboard khôi phục được ở
+ *     Dashboard → Đồng bộ Google Sheet → Sức khỏe hệ thống → «Thay đổi dữ liệu gần nhất» → Khôi phục.
  *
  *  LƯU Ý QUAN TRỌNG
  *  - KHÔNG xoá / đổi tên các cột tiêu đề của sheet dữ liệu (dòng 1). Mã tìm cột THEO TÊN tiêu đề nên vẫn đúng
@@ -89,7 +92,8 @@ var MAC_DINH_NHAC_HAN = {
 };
 // =====================================================================
 
-var SCRIPT_VERSION = 9; // v9: đọc dữ liệu qua Web App có mã bí mật (action read) + nhật ký thay đổi phía máy chủ
+var SCRIPT_VERSION = 10; // v10: link «Văn bản gốc» (cột Q) trong email + khôi phục dòng đã xóa từ nhật ký thay đổi
+// v9: đọc dữ liệu qua Web App có mã bí mật (action read) + nhật ký thay đổi phía máy chủ
 // v8: kiểm tra sức khỏe hệ thống (action health) + email tổng hợp tuần cho lãnh đạo
 // v7: cột tùy chọn "Vai trò phòng" + theo dõi nhiệm vụ Phòng KHTC theo thành viên
 
@@ -111,12 +115,14 @@ var COT_DU_LIEU = [
   {field: 'nguoi_phu_trach',     ten: 'Người tham mưu',               pos: 13, alias: ['nguoi tham muu']},
   {field: 'delay_reason',        ten: 'Lý do chậm',                   pos: 14, alias: ['ly do cham']},
   {field: 'ghi_chu',             ten: 'Ghi chú',                      pos: 15, alias: ['ghi chu']},
-  {field: 'vai_tro_phong',       ten: 'Vai trò phòng',                pos: 16, alias: ['vai tro phong'], tuyChon: true}
+  {field: 'vai_tro_phong',       ten: 'Vai trò phòng',                pos: 16, alias: ['vai tro phong'], tuyChon: true},
+  // Cột Q do ứng dụng Đồng bộ Nhiệm vụ iOffice ghi: chỉ đọc (dashboard không ghi), tìm theo tên cột
+  {field: 'van_ban_goc',         ten: 'Văn bản gốc',                  pos: 17, alias: ['van ban goc'], tuyChon: true, chiDoc: true}
 ];
 // Chủ trì và tham mưu của phòng là một (chỉ đạo 01/11/2026): chỉ còn «Phòng chủ trì»; ô cũ «Phòng tham mưu» được đổi khi chạy caiDatTheoDoiKHTC.
 var VAI_TRO_PHONG = ['Cá nhân tham mưu', 'Phòng chủ trì', 'Phòng phối hợp'];
 var VAI_TRO_CU_THAM_MUU = 'Phòng tham mưu';
-var TRUONG_GHI = COT_DU_LIEU.filter(function (c) { return c.field !== 'stt'; }).map(function (c) { return c.field; });
+var TRUONG_GHI = COT_DU_LIEU.filter(function (c) { return c.field !== 'stt' && !c.chiDoc; }).map(function (c) { return c.field; });
 
 // ------------------------------ Tiện ích chung ------------------------------
 function traJson_(obj) {
@@ -309,7 +315,7 @@ function actionDelete_(bang, items) {
         out.status = 'conflict'; out.message = 'Dòng đã thay đổi trên Sheet (' + changed.join(', ') + '); chưa xoá.'; return out;
       }
       var dongXoa = {};
-      TRUONG_GHI.forEach(function (f) { if (bang.map[f]) { var v = chuanHoa_(giaTri_(bang, vt.row, f)); if (v) dongXoa[tenTruong_(f)] = v; } });
+      TRUONG_GHI.concat(['van_ban_goc']).forEach(function (f) { if (bang.map[f]) { var v = chuanHoa_(giaTri_(bang, vt.row, f)); if (v) dongXoa[tenTruong_(f)] = v; } });
       ghiThayDoi_('Xóa dòng', vt.row, giaTri_(bang, vt.row, 'so_hieu_vb'), '(cả dòng)', JSON.stringify(dongXoa), '');
       bang.sheet.deleteRow(vt.row);
       bang.values.splice(vt.row - 1, 1);
@@ -364,7 +370,7 @@ function actionAppend_(bang, items) {
       out.row = row;
       var dongMoi = {};
       TRUONG_GHI.forEach(function (k) { if (bang.map[k] && f[k] != null && String(f[k]) !== '') dongMoi[tenTruong_(k)] = String(f[k]); });
-      ghiThayDoi_('Thêm dòng', row, f.so_hieu_vb, '(cả dòng)', '', JSON.stringify(dongMoi));
+      ghiThayDoi_(it.thaoTac || 'Thêm dòng', row, f.so_hieu_vb, it.truong || '(cả dòng)', '', JSON.stringify(dongMoi));
     } catch (err) {
       out.status = 'error'; out.message = String(err && err.message || err);
     }
@@ -408,10 +414,11 @@ function doPost(e) {
     else if (action === 'update') res = actionUpdate_(bang, req.items);
     else if (action === 'append') res = actionAppend_(bang, req.items);
     else if (action === 'delete') res = actionDelete_(bang, req.items);
+    else if (action === 'restore') res = actionRestore_(bang, req.logRow);
     else if (action === 'calendarSync') res = dongBoCalendar_(bang);
     else if (action === 'newDocumentStatus') res = trangThaiBaoVanBanMoi_(bang);
     else res = {ok: false, version: SCRIPT_VERSION, error: 'unknown_action'};
-    if (['update', 'append', 'delete'].indexOf(action) >= 0 && PropertiesService.getScriptProperties().getProperty('CALENDAR_NHIEM_VU_ID')) {
+    if (['update', 'append', 'delete', 'restore'].indexOf(action) >= 0 && PropertiesService.getScriptProperties().getProperty('CALENDAR_NHIEM_VU_ID')) {
       // Sheet đã ghi thành công dù Calendar gặp lỗi; lần quét định kỳ sẽ thử lại.
       try { res.calendar = dongBoCalendar_(docBang_(bang.sheet)); }
       catch (calendarError) { res.calendar = {ok: false, error: String(calendarError && calendarError.message || calendarError)}; }
@@ -645,7 +652,8 @@ function gomNhiemVu_(cfg) {
     if (conLai < 0 && !cfg.guiQuaHan) continue;
     var t = {row: r, soHieu: chuanHoa_(giaTri_(bang, r, 'so_hieu_vb')), trichYeu: chuanHoa_(giaTri_(bang, r, 'noi_dung_vb')),
              nhiemVu: chuanHoa_(giaTri_(bang, r, 'nhiem_vu')), chuTri: chuanHoa_(giaTri_(bang, r, 'cq_chu_tri')) || 'Chưa xác định',
-             han: chuanHoa_(giaTri_(bang, r, 'han_iso')), conLai: conLai, nguoi: chuanHoa_(giaTri_(bang, r, 'nguoi_phu_trach'))};
+             han: chuanHoa_(giaTri_(bang, r, 'han_iso')), conLai: conLai, nguoi: chuanHoa_(giaTri_(bang, r, 'nguoi_phu_trach')),
+             goc: linkGoc_(bang, r)};
     tatCa.push(t);
     var ten = t.nguoi.split(/[,;\n]+/).map(function (x) { return x.trim(); }).filter(String);
     if (!ten.length) { t.lyDo = 'Chưa có Người tham mưu'; chuaCoNguoi.push(t); continue; }
@@ -676,6 +684,15 @@ function gomNhiemVu_(cfg) {
 function esc_(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; });
 }
+// Link https đầu tiên ở cột «Văn bản gốc» (Q); không có cột / không phải link → ''
+function linkGoc_(bang, row) {
+  var m = chuanHoa_(giaTri_(bang, row, 'van_ban_goc')).match(/https:\/\/[^\s"'<>|]+/);
+  return m ? m[0] : '';
+}
+// Ô «Số ký hiệu» trong bảng email: kèm link văn bản gốc nếu có
+function oSoHieu_(t) {
+  return esc_(t.soHieu || '—') + (t.goc ? '<div style="margin-top:3px"><a href="' + esc_(t.goc) + '" style="color:#1d6b50;font-size:12px">Văn bản gốc</a></div>' : '');
+}
 function catNgan_(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
 function tinhTrang_(conLai) {
   if (conLai < 0) return '<span style="display:inline-block;padding:2px 8px;border-radius:6px;background:#fae6e2;color:#a02b20;font-weight:600;white-space:nowrap">Quá hạn ' + (-conLai) + ' ngày</span>';
@@ -689,7 +706,7 @@ function bangNhiemVuHtml_(tasks, coNguoi, anPhong) {
     '<tr><th ' + th + '>Số ký hiệu</th><th ' + th + '>Trích yếu / Nội dung</th>' + (anPhong ? '' : '<th ' + th + '>Phòng chủ trì</th>') +
     (coNguoi ? '<th ' + th + '>Người tham mưu</th>' : '') + '<th ' + th + '>Hạn</th><th ' + th + '>Tình trạng</th></tr>';
   tasks.forEach(function (t) {
-    h += '<tr><td ' + td + ' nowrap>' + esc_(t.soHieu || '—') + '</td><td ' + td + '>' + esc_(catNgan_(t.trichYeu || t.nhiemVu, 180)) +
+    h += '<tr><td ' + td + ' nowrap>' + oSoHieu_(t) + '</td><td ' + td + '>' + esc_(catNgan_(t.trichYeu || t.nhiemVu, 180)) +
       (t.trichYeu && t.nhiemVu ? '<div style="color:#5b665f;font-size:12px;margin-top:2px">' + esc_(catNgan_(t.nhiemVu, 160)) + '</div>' : '') +
       '</td>' + (anPhong ? '' : '<td ' + td + '>' + esc_(t.chuTri) + '</td>') + (coNguoi ? '<td ' + td + '>' + esc_(t.nguoi || '—') + '</td>' : '') +
       '<td ' + td + ' nowrap>' + esc_(t.han) + '</td><td ' + td + '>' + tinhTrang_(t.conLai) + '</td></tr>';
@@ -928,7 +945,7 @@ function thuThapDongBaoMoi_(bang, reg, baseline) {
       coQuan: chuanHoa_(giaTri_(bang, row, 'cq_giao')), ngayBanHanh: chuanHoa_(giaTri_(bang, row, 'ngay_ban_hanh')),
       chuTri: chuanHoa_(giaTri_(bang, row, 'cq_chu_tri')), nguoi: chuanHoa_(giaTri_(bang, row, 'nguoi_phu_trach')),
       han: chuanHoa_(giaTri_(bang, row, 'han_iso')), conLai: han === null ? null : Math.round((han - today) / 86400000),
-      vaiTro: /tham mưu$/i.test(vaiTro) && /^phòng/i.test(vaiTro) ? 'Phòng chủ trì' : vaiTro});
+      vaiTro: /tham mưu$/i.test(vaiTro) && /^phòng/i.test(vaiTro) ? 'Phòng chủ trì' : vaiTro, goc: linkGoc_(bang, row)});
   }
   SpreadsheetApp.flush(); // Lưu danh tính trước khi gửi email.
   return tasks;
@@ -963,7 +980,8 @@ function theNhiemVu_(t) {
       '<div><b>Phòng chủ trì:</b> ' + esc_(t.chuTri || 'Chưa điền') + '</div>' +
       (t.vaiTro ? '<div><b>Vai trò phòng:</b> ' + esc_(t.vaiTro) + '</div>' : '') +
       '<div><b>Người tham mưu:</b> ' + esc_(t.nguoi || 'Chưa điền') + '</div>' +
-      '<div style="margin-top:8px"><b>Hạn hoàn thành: ' + esc_(t.han || 'Chưa xác định') + '</b>' + (t.conLai === null ? '' : ' — ' + tinhTrang_(t.conLai)) + '</div></div>';
+      '<div style="margin-top:8px"><b>Hạn hoàn thành: ' + esc_(t.han || 'Chưa xác định') + '</b>' + (t.conLai === null ? '' : ' — ' + tinhTrang_(t.conLai)) + '</div>' +
+      (t.goc ? '<div style="margin-top:8px"><a href="' + esc_(t.goc) + '" style="color:#1d6b50;font-weight:600">Mở văn bản gốc (PDF)</a></div>' : '') + '</div>';
 }
 
 function emailVanBanMoi_(cfg, tasks) {
@@ -1213,7 +1231,8 @@ function baoNguoiDuocGiao_(bang, reg, cfg, props, gid) {
     (theoEmail[e] = theoEmail[e] || {ten: lh.ten, email: lh.email, tasks: []}).tasks.push({key: key, soHieu: chuanHoa_(giaTri_(bang, row, 'so_hieu_vb')),
       trichYeu: trichYeu, nhiemVu: noiDung, coQuan: chuanHoa_(giaTri_(bang, row, 'cq_giao')), ngayBanHanh: chuanHoa_(giaTri_(bang, row, 'ngay_ban_hanh')),
       chuTri: chuanHoa_(giaTri_(bang, row, 'cq_chu_tri')), nguoi: ten, han: chuanHoa_(giaTri_(bang, row, 'han_iso')),
-      conLai: han === null ? null : Math.round((han - today) / 86400000), vaiTro: /^phòng tham mưu$/i.test(vaiTro) ? 'Phòng chủ trì' : vaiTro});
+      conLai: han === null ? null : Math.round((han - today) / 86400000), vaiTro: /^phòng tham mưu$/i.test(vaiTro) ? 'Phòng chủ trì' : vaiTro,
+      goc: linkGoc_(bang, row)});
   }
   if (!mocDaCo) { props.setProperty('ASSIGNEE_BASELINED_' + gid, 'true'); SpreadsheetApp.flush(); return kq; }
   Object.keys(theoEmail).forEach(function (e) {
@@ -1227,7 +1246,7 @@ function baoNguoiDuocGiao_(bang, reg, cfg, props, gid) {
       var safeCfg = Object.assign({}, cfg);
       if (!/^https?:\/\//i.test(safeCfg.linkDashboard || '')) safeCfg.linkDashboard = '';
       MailApp.sendEmail({to: g.email, subject: '[NHIỆM VỤ ĐƯỢC GIAO] ' + batch.length + ' nhiệm vụ mới — ' + cfg.tenDonVi,
-        body: batch.map(function (t) { return [t.soHieu, t.trichYeu, t.nhiemVu, 'Hạn hoàn thành: ' + (t.han || 'Chưa xác định')].filter(Boolean).join('\n'); }).join('\n\n'),
+        body: batch.map(function (t) { return [t.soHieu, t.trichYeu, t.nhiemVu, 'Hạn hoàn thành: ' + (t.han || 'Chưa xác định'), t.goc && 'Văn bản gốc: ' + t.goc].filter(Boolean).join('\n'); }).join('\n\n'),
         htmlBody: khungEmail_(safeCfg, 'Nhiệm vụ được giao', content), name: 'Điều hành nhiệm vụ — ' + cfg.tenDonVi});
       var at = Utilities.formatDate(new Date(), CAU_HINH.MUI_GIO, 'dd/MM/yyyy HH:mm:ss');
       batch.forEach(function (t) {
@@ -1497,7 +1516,7 @@ function gomBaoCaoTuan_() {
     var nguoi = chuanHoa_(giaTri_(bang, r, 'nguoi_phu_trach'));
     var t = {row: r, soHieu: chuanHoa_(giaTri_(bang, r, 'so_hieu_vb')), trichYeu: chuanHoa_(giaTri_(bang, r, 'noi_dung_vb')),
              nhiemVu: chuanHoa_(giaTri_(bang, r, 'nhiem_vu')), chuTri: chuanHoa_(giaTri_(bang, r, 'cq_chu_tri')) || 'Chưa xác định',
-             han: chuanHoa_(giaTri_(bang, r, 'han_iso')), nguoi: nguoi};
+             han: chuanHoa_(giaTri_(bang, r, 'han_iso')), nguoi: nguoi, goc: linkGoc_(bang, r)};
     var soHt = chuanHoa_(giaTri_(bang, r, 'so_cv_hoan_thanh')), ngayHt = parseNgay_(giaTri_(bang, r, 'ngay_hoan_thanh_iso'));
     var han = parseNgay_(t.han);
     if (soHt || ngayHt !== null || chuanHoa_(giaTri_(bang, r, 'ngay_hoan_thanh_iso'))) {
@@ -1538,7 +1557,7 @@ function emailBaoCaoTuan_(cfg, g) {
     xong = '<h3 style="font-size:14px;margin:16px 0 4px;color:#1d6b50">Đã hoàn thành trong 7 ngày qua — ' + g.daXong.length + ' nhiệm vụ</h3>' +
       '<table role="presentation" cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%">' +
       g.daXong.slice(0, 40).map(function (t) {
-        return '<tr><td ' + td + ' nowrap>' + esc_(t.soHieu || '—') + '</td><td ' + td + '>' + esc_(catNgan_(t.trichYeu || t.nhiemVu, 160)) + '</td><td ' + td + '>' +
+        return '<tr><td ' + td + ' nowrap>' + oSoHieu_(t) + '</td><td ' + td + '>' + esc_(catNgan_(t.trichYeu || t.nhiemVu, 160)) + '</td><td ' + td + '>' +
           esc_(t.nguoi || '—') + '</td><td ' + td + ' nowrap>' + esc_(t.ngayHt) + (t.treNgay ? ' <span style="color:#a02b20">(trễ ' + t.treNgay + ' ngày)</span>' : '') + '</td></tr>';
       }).join('') + '</table>';
   }
@@ -1654,5 +1673,28 @@ function thayDoiGanNhat_(soDong) {
   var n = Math.min(soDong, sh.getLastRow() - 1);
   return sh.getRange(sh.getLastRow() - n + 1, 1, n, COT_NHAT_KY_THAY_DOI.length).getDisplayValues().reverse().map(function (r) {
     return {thoiGian: r[0], thaoTac: r[1], dong: r[3], soKyHieu: r[4], truong: r[5], cu: r[6], moi: r[7], nguoi: r[8]};
-  });
+  }).map(function (x, i) { x.dongNhatKy = sh.getLastRow() - i; return x; });
+}
+
+// v10: khôi phục một dòng đã xóa từ dashboard, theo dòng «Xóa dòng» trong tab «Nhat ky thay doi».
+// Thêm lại ở cuối bảng (STT theo dòng trên), không ghi đè dòng nào. Mỗi dòng nhật ký chỉ khôi phục một lần.
+function actionRestore_(bang, logRow) {
+  var base = {ok: false, version: SCRIPT_VERSION};
+  var sh = laySheetNhatKyThayDoi_(false), n = Number(logRow);
+  if (!sh || !(n >= 2) || n > sh.getLastRow() || Math.floor(n) !== n) return Object.assign(base, {error: 'not_found', message: 'Không thấy dòng nhật ký cần khôi phục.'});
+  var ds = sh.getRange(2, 1, sh.getLastRow() - 1, COT_NHAT_KY_THAY_DOI.length).getDisplayValues();
+  var r = ds[n - 2];
+  if (r[1] !== 'Xóa dòng') return Object.assign(base, {error: 'not_deleted_row', message: 'Dòng nhật ký này không phải thao tác xóa dòng.'});
+  if (r[2] && r[2] !== bang.sheet.getName()) return Object.assign(base, {error: 'other_sheet', message: 'Dòng đã xóa thuộc trang tính «' + r[2] + '».'});
+  var dau = 'từ nhật ký dòng ' + n;
+  if (ds.some(function (x) { return x[1] === 'Khôi phục dòng' && x[5] === dau; })) return Object.assign(base, {error: 'already_restored', message: 'Dòng này đã được khôi phục trước đó.'});
+  var cu;
+  try { cu = JSON.parse(r[6]); } catch (e) { return Object.assign(base, {error: 'bad_log', message: 'Không đọc được nội dung dòng đã xóa.'}); }
+  var fields = {};
+  COT_DU_LIEU.forEach(function (c) { if (cu[c.ten] != null && c.field !== 'stt') fields[c.field] = String(cu[c.ten]); });
+  var kq = actionAppend_(bang, [{id: 'restore', fields: fields, thaoTac: 'Khôi phục dòng', truong: dau}]).results[0];
+  if (kq.status === 'ok' && fields.van_ban_goc && bang.map.van_ban_goc) ghiO_(bang, kq.row, 'van_ban_goc', fields.van_ban_goc);
+  return {ok: kq.status === 'ok', version: SCRIPT_VERSION, sheetName: bang.sheet.getName(), row: kq.row, status: kq.status,
+    error: kq.status === 'ok' ? undefined : kq.status,
+    message: kq.status === 'duplicate' ? 'Sheet đã có dòng giống hệt (dòng ' + kq.row + '), không thêm lại.' : kq.message};
 }

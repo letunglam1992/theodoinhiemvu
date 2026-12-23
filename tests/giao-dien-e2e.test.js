@@ -92,7 +92,7 @@ test('Apps Script cũ hơn bản đi kèm: dashboard cảnh báo cập nhật', 
   await page.click('#ss-tab-connect');
   await page.click('#ss-ping');
   await page.locator('#ss-ping-result', {hasText: 'phiên bản 7'}).waitFor();
-  assert.match(await page.textContent('#ss-ping-result'), /dashboard đi kèm phiên bản 9/);
+  assert.match(await page.textContent('#ss-ping-result'), /dashboard đi kèm phiên bản 10/);
   await page.locator('#ss-outdated-banner:not([hidden])').waitFor();
   await ctx.close();
 });
@@ -359,6 +359,89 @@ test('chi tiết nhiệm vụ: «Văn bản gốc» mở link Drive ở cột Q;
   await page.click('#m-vbgoc');
   await page.locator('#app-toast', {hasText: '9999-TB-SNNMT_03112026.pdf'}).waitFor();
   assert.equal(await page.evaluate(() => window.__chon), 1);
+  assert.deepEqual(loi, []);
+  await ctx.close();
+});
+
+test('danh sách: nút văn bản gốc trên từng dòng mở link Drive, không mở chi tiết', {skip}, async () => {
+  const DRIVE = 'https://drive.google.com/file/d/1xyz/view?usp=drivesdk';
+  const viec = (ma, so, link) => ({ma, tt: ma, so_hieu_vb: so, ngay_ban_hanh: '03/11/2026', nhiem_vu: 'Nhiệm vụ ' + ma,
+    cq_chu_tri: 'Phòng Kế hoạch - Tài chính', han_iso: '2026-11-20', nguoi_phu_trach: 'Thư', vai_tro_phong: 'Phòng chủ trì', van_ban_goc: link || null});
+  const {ctx, page, loi} = await moTrang({tasks: [viec('701', '325/TTr-SCT', DRIVE), viec('702', ''), viec('703', '2107/TB-SNNMT')]});
+  await page.evaluate(() => { window.__mo = []; window.open = url => { window.__mo.push(url); return {}; }; });
+  await page.evaluate(() => window.__abNavigate('tasks'));
+  assert.equal(await page.locator('#data-table tr[data-ma="701"] .vbgoc-ic.has-link').count(), 1);
+  assert.equal(await page.locator('#data-table tr[data-ma="702"] .vbgoc-ic').count(), 0);    // không có số, không có link
+  await page.click('#data-table tr[data-ma="701"] .vbgoc-ic');
+  assert.deepEqual(await page.evaluate(() => window.__mo), [DRIVE]);
+  assert.equal(await page.locator('#modal-overlay.open').count(), 0);
+  await page.evaluate(() => window.__abNavigate('khtc'));
+  await page.click('#khtc-tbody tr[data-ma="701"] .vbgoc-ic');
+  assert.equal(await page.evaluate(() => window.__mo.length), 2);
+  assert.equal(await page.locator('#modal-overlay.open').count(), 0);
+  assert.deepEqual(loi, []);
+  await ctx.close();
+});
+
+test('Rà soát văn bản gốc: liệt kê việc thiếu số / thiếu link / không thấy PDF trong thư mục', {skip}, async () => {
+  const viec = (ma, so, link, xong) => ({ma, tt: ma, so_hieu_vb: so, ngay_ban_hanh: '03/11/2026', nhiem_vu: 'Nhiệm vụ ' + ma,
+    cq_chu_tri: 'Phòng KH-TC', han_iso: '2026-11-20', nguoi_phu_trach: 'Thư', van_ban_goc: link || null,
+    so_cv_hoan_thanh: xong ? '9/BC' : null, ngay_hoan_thanh_iso: xong ? '2026-11-05' : null});
+  const {ctx, page, loi} = await moTrang({tasks: [viec('801', '1/TB', 'https://drive.google.com/file/d/a/view'), viec('802', ''),
+    viec('803', '2107/TB-SNNMT'), viec('804', '9999/TB-SNNMT'), viec('805', '', null, true)]});
+  await page.evaluate(() => {
+    const tep = ten => ({kind: 'file', name: ten, getFile: async () => new File(['%PDF'], ten)});
+    const goc = {kind: 'directory', name: '_sao-luu', async *entries() { yield ['2107-TB-SNNMT_03112026.pdf', tep('2107-TB-SNNMT_03112026.pdf')]; },
+      queryPermission: async () => 'granted', requestPermission: async () => 'granted'};
+    window.showDirectoryPicker = async () => goc;
+  });
+  await page.click('#btn-more');
+  await page.click('#btn-vbgoc-check');
+  const dlg = page.locator('#p2d-body .vbgoc-rs');
+  await dlg.waitFor();
+  assert.match(await dlg.textContent(), /Chưa có số ký hiệu — 1/);            // việc đã xong (805) không tính
+  assert.match(await dlg.textContent(), /Chưa có link ở cột Q «Văn bản gốc» — 3/);
+  await page.uncheck('#vbgoc-rs-chua');
+  assert.match(await dlg.textContent(), /Chưa có số ký hiệu — 2/);
+  await page.check('#vbgoc-rs-chua');
+  await page.click('#vbgoc-rs-quet');
+  await page.locator('#p2d-body h4', {hasText: 'không thấy PDF'}).waitFor();
+  const h = page.locator('#p2d-body h4', {hasText: 'không thấy PDF'});
+  assert.match(await h.textContent(), /— 1$/);                                 // 9999 không có tệp; 2107 có tệp
+  await page.click('#p2d-body .vbgoc-item[data-ma="804"] >> nth=-1');
+  await page.locator('#modal-overlay.open').waitFor();
+  assert.equal(await page.inputValue('#m-sohieu'), '9999/TB-SNNMT');
+  assert.deepEqual(loi, []);
+  await ctx.close();
+});
+
+test('Sức khỏe hệ thống (v10): khôi phục dòng đã xóa từ nhật ký thay đổi', {skip}, async () => {
+  const goi = [];
+  const health = {ok: true, version: 10, mailQuota: 90, serverTime: '20/12/2026 08:00:00', triggers: [], log: [],
+    newDocument: {}, calendar: {}, weekly: {recipients: 1},
+    changes: [{thoiGian: '19/12/2026 15:00:00', thaoTac: 'Xóa dòng', dong: '12', soKyHieu: '8632/UBND-THKT', truong: '(cả dòng)',
+      cu: JSON.stringify({'Số ký hiệu': '8632/UBND-THKT', 'Nội dung nhiệm vụ': 'Báo cáo kết quả'}), moi: '', nguoi: 'Lâm', dongNhatKy: 7},
+      {thoiGian: '19/12/2026 14:00:00', thaoTac: 'Sửa', dong: '5', soKyHieu: '1/TB', truong: 'Ghi chú', cu: '', moi: 'x', nguoi: 'Lâm', dongNhatKy: 6}]};
+  const {ctx, page, loi} = await moTrang({webApp: req => {
+    goi.push(req);
+    if (req.action === 'health') return health;
+    if (req.action === 'restore') return {ok: true, version: 10, row: 40, status: 'ok'};
+    if (req.action === 'read') return {ok: true, version: 10, sheetId: 1, rows: [['STT', 'Nội dung nhiệm vụ', 'Phòng, đơn vị chủ trì']]};
+    return {ok: true, version: 10, sheetName: 'Danh sach', dataRows: 3, headersFound: [], missingHeaders: []};
+  }});
+  await page.click('#btn-sheetsync');
+  await page.click('#ss-tab-health');
+  await page.click('#ss-health-check');
+  const kq = page.locator('#ss-health-result');
+  await kq.locator('.ss-restore').waitFor();
+  assert.equal(await kq.locator('.ss-restore').count(), 1);                    // chỉ dòng «Xóa dòng»
+  assert.match(await kq.textContent(), /8632\/UBND-THKT — Báo cáo kết quả/);   // nội dung JSON hiện gọn
+  await kq.locator('.ss-restore').click();
+  await page.click('#p2d-ok');
+  await kq.locator('.ss-chip', {hasText: 'Đã khôi phục'}).waitFor();
+  const r = goi.find(g => g.action === 'restore');
+  assert.equal(r.logRow, 7); assert.equal(r.secret, 'bi-mat-thu');
+  await page.locator('#app-toast', {hasText: 'dòng 40'}).waitFor();
   assert.deepEqual(loi, []);
   await ctx.close();
 });

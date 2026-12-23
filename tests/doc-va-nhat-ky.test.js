@@ -31,9 +31,12 @@ const HEADERS = ['STT', 'Số ký hiệu', 'Trích yếu', 'Loại văn bản', 
   'Người tham mưu', 'Lý do chậm', 'Ghi chú'];
 const dong = (stt, so, nv, han, nguoi) => [stt, so, 'Trích yếu ' + so, 'Công văn', 'UBND tỉnh', '01/11/2026', nv, 'Phòng KH-TC', '', han, '', '', nguoi, '', ''];
 
-function backend() {
-  const data = new Sheet('Danh sach nhiem vu', 123, [HEADERS, dong('1', '8632/UBND-THKT', 'Báo cáo A', '10/11/2026', 'Kiên'),
-    dong('2', '2910/SKHCN-CĐS', 'Góp ý B', '12/11/2026', 'Thư')]);
+function backend({goc} = {}) {
+  // goc: thêm cột P «Vai trò phòng» và Q «Văn bản gốc» (link Drive do ứng dụng iOffice ghi)
+  const them = (r, p, q) => goc ? r.concat([p, q]) : r;
+  const data = new Sheet('Danh sach nhiem vu', 123, [them(HEADERS, 'Vai trò phòng', 'Văn bản gốc'),
+    them(dong('1', '8632/UBND-THKT', 'Báo cáo A', '10/11/2026', 'Kiên'), 'Phòng chủ trì', 'https://drive.google.com/file/d/AAA/view?usp=drivesdk'),
+    them(dong('2', '2910/SKHCN-CĐS', 'Góp ý B', '12/11/2026', 'Thư'), '', '')]);
   const sheets = [data];
   const ss = {getSheets: () => sheets, getSheetByName: n => sheets.find(s => s.name === n), insertSheet: n => { const s = new Sheet(n, 900 + sheets.length); sheets.push(s); return s; }};
   const ctx = {console, Date, Math, JSON, String, Number, Object, Array, Error,
@@ -51,7 +54,7 @@ function backend() {
 test('read trả nguyên bảng hiển thị như bản CSV, cần đúng mã bí mật', () => {
   const b = backend();
   const r = b.post({action: 'read'});
-  assert.equal(r.ok, true); assert.equal(r.version, 9); assert.equal(r.sheetName, 'Danh sach nhiem vu'); assert.equal(r.sheetId, 123);
+  assert.equal(r.ok, true); assert.equal(r.version, 10); assert.equal(r.sheetName, 'Danh sach nhiem vu'); assert.equal(r.sheetId, 123);
   assert.equal(r.rows.length, 3); assert.deepEqual(r.rows[0], HEADERS); assert.equal(r.rows[2][1], '2910/SKHCN-CĐS');
   const sai = b.ctx.doPost({postData: {contents: JSON.stringify({secret: 'sai', action: 'read'})}}).data;
   assert.equal(sai.ok, false); assert.equal(sai.error, 'unauthorized'); assert.equal(sai.rows, undefined);
@@ -101,4 +104,59 @@ test('health trả 10 thay đổi gần nhất, mới nhất trước', () => {
   const r = b.ctx.actionHealth_();
   assert.equal(r.changes.length, 2);
   assert.equal(r.changes[0].moi, 'Lần 2'); assert.equal(r.changes[0].cu, 'Lần 1'); assert.equal(r.changes[0].truong, 'Ghi chú');
+});
+
+const TRUONG = ['so_hieu_vb', 'noi_dung_vb', 'loai_van_ban', 'cq_giao', 'ngay_ban_hanh', 'nhiem_vu', 'cq_chu_tri', 'cq_phoi_hop', 'han_iso',
+  'so_cv_hoan_thanh', 'ngay_hoan_thanh_iso', 'nguoi_phu_trach', 'delay_reason', 'ghi_chu', 'vai_tro_phong'];
+const xoaDong = (b, sheetRow) => {
+  const goc = b.data.data[sheetRow - 1], base = {};
+  TRUONG.forEach((f, i) => { base[f] = goc[i + 1] ?? ''; });
+  return b.post({action: 'delete', nguoi: 'Lâm', items: [{id: 'x', sync_row: sheetRow, base,
+    key: {so_hieu_vb: goc[1], noi_dung_vb: goc[2], nhiem_vu: goc[6]}}]});
+};
+
+test('v10: xóa dòng có link «Văn bản gốc» không bị báo xung đột; khôi phục lại đủ cả dòng và link', () => {
+  const b = backend({goc: true});
+  const d = xoaDong(b, 2);
+  assert.equal(d.results[0].status, 'ok');
+  assert.equal(b.data.data.length, 2);
+  const xoa = b.ctx.thayDoiGanNhat_(10).find(c => c.thaoTac === 'Xóa dòng');
+  assert.equal(JSON.parse(xoa.cu)['Văn bản gốc'], 'https://drive.google.com/file/d/AAA/view?usp=drivesdk');
+  assert.equal(b.log().data[xoa.dongNhatKy - 1][1], 'Xóa dòng');      // số dòng trỏ đúng dòng trong tab nhật ký
+  const r = b.post({action: 'restore', nguoi: 'Lâm', logRow: xoa.dongNhatKy});
+  assert.equal(r.ok, true); assert.equal(r.row, 3);
+  const moi = b.data.data[2];
+  assert.equal(moi[1], '8632/UBND-THKT'); assert.equal(moi[6], 'Báo cáo A'); assert.equal(moi[9], '10/11/2026');
+  assert.equal(moi[12], 'Kiên'); assert.equal(moi[15], 'Phòng chủ trì'); assert.equal(moi[16], 'https://drive.google.com/file/d/AAA/view?usp=drivesdk');
+  const kp = b.log().data.find(x => x[1] === 'Khôi phục dòng');
+  assert.equal(kp[5], 'từ nhật ký dòng ' + xoa.dongNhatKy); assert.equal(kp[8], 'Lâm');
+  // Mỗi dòng nhật ký chỉ khôi phục một lần
+  const lai = b.post({action: 'restore', logRow: xoa.dongNhatKy});
+  assert.equal(lai.ok, false); assert.equal(lai.error, 'already_restored'); assert.equal(b.data.data.length, 3);
+});
+
+test('v10: không khôi phục từ dòng nhật ký không phải «Xóa dòng» hoặc không tồn tại', () => {
+  const b = backend();
+  const key = {so_hieu_vb: '8632/UBND-THKT', noi_dung_vb: 'Trích yếu 8632/UBND-THKT', nhiem_vu: 'Báo cáo A'};
+  b.post({action: 'update', items: [{sync_row: 2, id: 'a', key, fields: {ghi_chu: 'Lần 1'}, base: {ghi_chu: ''}}]});
+  assert.equal(b.post({action: 'restore', logRow: 2}).error, 'not_deleted_row');
+  assert.equal(b.post({action: 'restore', logRow: 99}).error, 'not_found');
+  assert.equal(b.post({action: 'restore', logRow: 'abc'}).error, 'not_found');
+  assert.equal(b.data.data.length, 3);
+});
+
+test('v10: email kèm link «Văn bản gốc»; ô không phải link https thì bỏ qua', () => {
+  const b = backend({goc: true});
+  const bang = b.ctx.docBang_(b.data);
+  assert.equal(b.ctx.linkGoc_(bang, 2), 'https://drive.google.com/file/d/AAA/view?usp=drivesdk');
+  assert.equal(b.ctx.linkGoc_(bang, 3), '');
+  b.data.data[2][16] = 'H:\\Van ban den\\abc.pdf';
+  assert.equal(b.ctx.linkGoc_(b.ctx.docBang_(b.data), 3), '');
+  assert.equal(b.ctx.linkGoc_(b.ctx.docBang_(backend().data), 2), '');           // Sheet chưa có cột Q
+  const t = {soHieu: '8632/UBND-THKT', trichYeu: 'Báo cáo', nhiemVu: 'Báo cáo A', chuTri: 'Phòng KH-TC', han: '10/11/2026', conLai: 2,
+    goc: 'https://drive.google.com/file/d/AAA/view?usp=drivesdk&a="x"'};
+  const bangHtml = b.ctx.bangNhiemVuHtml_([t], true);
+  assert.match(bangHtml, /<a href="https:\/\/drive\.google\.com\/file\/d\/AAA\/view\?usp=drivesdk&amp;a=&quot;x&quot;"[^>]*>Văn bản gốc<\/a>/);
+  assert.match(b.ctx.theNhiemVu_(t), /Mở văn bản gốc \(PDF\)/);
+  assert.doesNotMatch(b.ctx.theNhiemVu_(Object.assign({}, t, {goc: ''})), /văn bản gốc/i);
 });

@@ -8,6 +8,7 @@ Dashboard đọc số phiên bản từ bản mã nhúng (`var SCRIPT_VERSION`) 
 
 | Phiên bản | Nội dung |
 |---|---|
+| 10 | Email nhắc hạn, báo văn bản mới, báo người được giao, tổng hợp tuần kèm link cột Q «Văn bản gốc»; khôi phục dòng đã xóa (action `restore`). Cột Q chỉ đọc. |
 | 9 | Đọc dữ liệu qua Web App bằng mã bí mật (action `read`), không cần «Xuất bản lên web»; tab ẩn **«Nhat ky thay doi»** ghi giá trị cũ → mới mỗi lần sửa/thêm/xóa từ dashboard. |
 | 8 | Thẻ **Sức khỏe hệ thống** (action `health`: lịch tự động, hạn mức email, lỗi gần nhất, nhật ký); email **tổng hợp tuần** sáng thứ Hai (`caiDatBaoCaoTuan`). |
 | 7 | Cột P «Vai trò phòng», theo dõi nhiệm vụ Phòng KHTC theo thành viên. |
@@ -28,6 +29,7 @@ Dashboard đọc số phiên bản từ bản mã nhúng (`var SCRIPT_VERSION`) 
 - Khi có URL Web App và mã bí mật, dashboard kéo dữ liệu bằng action `read` (giá trị hiển thị của cả trang tính, như bản CSV). Link CSV trở thành **không bắt buộc**; còn link thì chỉ dùng dự phòng khi Web App cũ hơn v9 hoặc mất kết nối Web App.
 - Sau khi «Kiểm tra kết nối» báo v9 và «Đồng bộ thử» chạy được: xóa link CSV trong thẻ Kết nối, rồi trên Google Sheet **Tệp → Chia sẻ → Xuất bản lên web → Ngừng xuất bản**. Trang tính được chọn theo `gid` trong link CSV cũ (dashboard ghi nhớ sau lần đọc đầu), nếu không thì theo `TEN_SHEET_DU_LIEU`, cuối cùng là trang đầu tiên.
 - Tab ẩn **«Nhat ky thay doi»** (tự tạo lần ghi đầu): Thời gian, Thao tác (Sửa / Thêm dòng / Xóa dòng), Sheet, Dòng, Số ký hiệu, Trường, Giá trị cũ, Giá trị mới, Người thao tác. Xóa dòng lưu toàn bộ nội dung dòng (JSON) để khôi phục tay. Ô xung đột không ghi Sheet thì không ghi nhật ký. Giá trị bắt đầu bằng `= + - @` được thêm dấu `'` để không thành công thức.
+- **Khôi phục dòng đã xóa (v10)**: thẻ Sức khỏe hệ thống → bảng «Thay đổi dữ liệu gần nhất», dòng «Xóa dòng» có nút **Khôi phục**. Dòng được thêm lại ở cuối bảng (không ghi đè dòng nào, kể cả cột Q nếu lúc xóa có link), ghi nhật ký «Khôi phục dòng — từ nhật ký dòng N»; mỗi dòng nhật ký chỉ khôi phục một lần; Sheet đã có dòng giống hệt thì không thêm. Dòng xóa trước v10 không có cột Q trong nhật ký.
 - «Người thao tác» là **«Tên của tôi» tự khai** trên dashboard (Phòng KHTC → Thiết lập), không phải xác thực tài khoản. Thẻ Sức khỏe hệ thống hiện 10 thay đổi mới nhất.
 
 ## Mở văn bản gốc (PDF)
@@ -35,6 +37,9 @@ Dashboard đọc số phiên bản từ bản mã nhúng (`var SCRIPT_VERSION`) 
 - Nút **Văn bản gốc** cạnh ô Số ký hiệu trong chi tiết nhiệm vụ.
 - Có link ở cột Q «Văn bản gốc» (link Google Drive do ứng dụng Đồng bộ Nhiệm vụ iOffice ghi): mở link, dùng được cả trên điện thoại. Dashboard chỉ đọc cột Q, không ghi ngược. Ánh xạ cột đã lưu từ trước tự bổ sung cột này theo tên «Văn bản gốc».
 - Chưa có link: tìm tệp trong thư mục sao lưu của phần mềm quét trên máy (VD `H:\Van ban den\_sao-luu`, kể cả thư mục con theo loại văn bản), tên tệp dạng `<số ký hiệu, “/” thành “-”>_<ddmmyyyy ngày ban hành>.pdf`, không phân biệt hoa thường. Lần đầu trình duyệt hỏi chọn thư mục; lần sau chỉ hỏi cho phép xem. Chỉ Chrome/Edge trên máy tính; tệp không tải lên đâu.
+- Nút nhỏ cùng chức năng ở cột Số ký hiệu / Văn bản của trang Nhiệm vụ và trang Phòng KHTC (viền liền: có link Drive; viền đứt: tìm trong thư mục trên máy).
+- **Thêm → Rà soát văn bản gốc**: liệt kê việc chưa có số ký hiệu, chưa có link ở cột Q, và (sau khi bấm «Dò thư mục sao lưu trên máy») việc chưa có link mà không tìm thấy PDF trong thư mục. Mặc định chỉ tính việc chưa hoàn thành; bấm một dòng để mở chi tiết.
+- Từ Apps Script v10, các email có link «Văn bản gốc» khi cột Q có link https.
 - Khớp cả số ký hiệu và ngày ban hành thì mở ngay. Chỉ khớp số (khác năm, thiếu ngày) hoặc có nhiều tệp: hiện danh sách để chọn. Không có: báo tên tệp dự kiến, cho chọn thư mục khác.
 
 ## Phòng KHTC: giao việc và lý do chậm hàng loạt
